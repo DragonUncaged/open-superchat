@@ -1,0 +1,78 @@
+# OpenSuperChat — working notes
+
+Self-hosted Super Chat for creators. Source of truth: `docs/technical-design.md` (architecture)
+and `docs/design.md` (visual/UX brief). Design mockups live in the Claude Design project
+"Tip Page.dc.html" (34409a56-892c-4399-99b9-2d48077d4a6e).
+
+## Stack
+
+Next.js 15 (App Router, TS) · Tailwind v4 (present, lightly used — tip page is inline-styled to
+match the design 1:1) · `postgres` (postgres.js) for server-side DB access · `razorpay` SDK.
+
+## Decisions / gotchas
+
+- **DB access**: server routes talk straight to Supabase Postgres via `DATABASE_URL`
+  (session pooler `aws-1-ap-southeast-1.pooler.supabase.com:5432`, user
+  `postgres.otetawcuwpptnowmowgd`). The direct `db.<ref>.supabase.co` host is IPv6-only and does
+  not resolve here — always use the pooler. Swap to `@supabase/supabase-js` + service role when
+  Auth/Realtime milestones land (keys not yet pasted into `.env.local`).
+- **Amounts**: stored in **paise** in `superchats.amount`; ₹ (major units) everywhere in UI and
+  in `tiers.min_amount`.
+- **Tier enforcement**: `lib/tiers.ts` is the single source of truth; `/api/orders` re-derives
+  the tier and truncates the message server-side. Client limits are UX only.
+- **Verify vs webhook**: `/api/verify` (Checkout fast-path) also applies the moderation gate so
+  local dev works without a webhook. `/api/webhook` is authoritative and idempotent
+  (first-transition-only via status guard); Realtime broadcast is a TODO stub inside it.
+- **Moderation gate**: `lib/moderation.ts` — auto / approve / hold_below from `profiles`.
+- **Admin allowlist**: `admins` table + RLS policies key off `auth.jwt()->>'email'`.
+  Settings page manages it via `/api/admins` (last-admin delete is blocked). **No auth yet** —
+  dashboard/API are open until the auth milestone (middleware + Supabase Auth). Do not deploy
+  publicly before that.
+- **Tip page states**: `?debug=1` shows the Default/Processing/Success/Failed preview chips.
+- Port 3000 is often taken by another project; `npm run dev` lands on 3001.
+
+## Done (2026-07-07)
+
+Scaffold · schema+seed applied (`supabase/migrations/0001_init.sql`) · tier lib · tip page
+(desktop+mobile, all states, real Checkout) · orders/verify/webhook/health/admins/settings APIs ·
+settings page (profile, admin allowlist, connection status). Verified end-to-end in test mode.
+
+Payment flows tested with real test-mode payments: captured card payment → verify → `approved`
+(pay_TAN15t9g1HbUZN), and failed payments → client `payment.failed` → failed overlay. Note:
+a *failed* payment only reaches the DB (`status='failed'`) via the webhook — the client event
+just drives the UI — so rows stay `created` until the webhook is configured.
+
+**UPI**: disabled at the Razorpay account level (`/v1/preferences` → `upi: false`); enable in
+Dashboard (Test Mode) → Account & Settings → Payment methods. Zero code changes needed —
+Checkout auto-surfaces UPI once enabled (§15). Test VPAs: `success@razorpay` / `failure@razorpay`.
+
+## Auth (done 2026-07-07)
+
+Supabase Auth (publishable key `sb_publishable_...` in .env.local) + `@supabase/ssr`.
+Three layers: `middleware.ts` (session gate for /dashboard) → `app/dashboard/layout.tsx`
+(server-side allowlist check via `lib/auth.ts getSessionAdmin()`, renders AccessDenied) →
+RLS (0002: members read, role='admin' writes). Signup is allowlist-gated server-side in
+`/api/auth/signup` BEFORE account creation; magic links use `shouldCreateUser: false`.
+Roles: admins.role ∈ admin|viewer; APIs enforce viewer read-only; last-admin delete blocked.
+First account (ankit.r@even.in) was email-confirmed via SQL (`auth.users.email_confirmed_at`)
+because project "Confirm email" is ON; future members confirm via the emailed link.
+Stale `created` superchats swept after 24h inside /api/orders.
+
+## Data retention + failed-payment cleanup (done 2026-07-07)
+
+- 0004 adds `profiles.retention_mode` (unlimited|count|days) + `retention_count` (def 2000) +
+  `retention_days` (def 7). `lib/retention.ts applyRetention()` enforces it; called
+  opportunistically in `/api/orders` alongside the 24h sweep of unpaid `created`/`failed` rows.
+- Settings page has a "Data retention" card (admin-only) with the three modes.
+- Webhook `payment.failed` now DELETEs the `created` row instead of marking `failed` — no money
+  moved, so nothing is stored. (Only ever deletes a row still at `created`; captured rows safe.)
+- `tier_name`/`tier_color` are denormalized snapshots (correct even if a creator later edits a
+  tier's color/threshold); `razorpay_fee` (paise, webhook-only) powers real net-after-fee;
+  `shown_at` is reserved for the overlay milestone (stamp when an alert actually displays).
+
+## Next milestones (per §12 build order)
+
+5. Razorpay webhook for real (create in dashboard → tunnel → paste `RAZORPAY_WEBHOOK_SECRET`).
+6. Realtime + OBS overlay page + `/api/overlay-token` + `/api/test-alert` (needs the
+   `sb_secret_...` key pasted into SUPABASE_SERVICE_ROLE_KEY).
+7. Earnings dashboard (`/api/stats`), feed + moderation, history/CSV.

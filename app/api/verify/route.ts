@@ -1,0 +1,84 @@
+import { NextResponse } from "next/server";
+import { sql, getProfile } from "@/lib/db";
+import { verifyCheckoutSignature, getRazorpay } from "@/lib/razorpay";
+import { gatedStatus } from "@/lib/moderation";
+import { rateLimit, clientIp } from "@/lib/ratelimit";
+
+export const runtime = "nodejs";
+
+// UX fast-path after Checkout returns. The webhook remains the source of
+// truth; this also applies the moderation gate so local dev works before a
+// webhook is configured.
+//
+// PAYWALL DEFENCE — a message only goes live if ALL of these hold:
+//   1. the checkout signature is valid (HMAC with the key secret);
+//   2. Razorpay's own ledger confirms the payment is captured/authorized;
+//   3. it belongs to THIS order and the amount matches what we charged.
+// A valid signature alone is not trusted — we re-read the payment server-side,
+// so a forged or replayed client callback can never mark a row paid.
+export async function POST(req: Request) {
+  if (!rateLimit(`verify:${clientIp(req)}`, 20, 60_000)) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
+
+  let body: {
+    razorpay_order_id?: string;
+    razorpay_payment_id?: string;
+    razorpay_signature?: string;
+  };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = body;
+  if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+    return NextResponse.json({ error: "Missing payment fields" }, { status: 400 });
+  }
+
+  if (!verifyCheckoutSignature(razorpay_order_id, razorpay_payment_id, razorpay_signature)) {
+    return NextResponse.json({ error: "Signature verification failed" }, { status: 400 });
+  }
+
+  const profile = await getProfile();
+  const rows = await sql<{ id: string; amount: number; status: string }[]>`
+    select id, amount, status from superchats where razorpay_order_id = ${razorpay_order_id} limit 1
+  `;
+  if (!rows.length) {
+    return NextResponse.json({ error: "Unknown order" }, { status: 404 });
+  }
+  const row = rows[0];
+
+  // Authoritative re-check against Razorpay — never trust the client's word
+  // that the payment succeeded.
+  let payment: { status?: string; order_id?: string; amount?: number };
+  try {
+    payment = (await getRazorpay().payments.fetch(razorpay_payment_id)) as typeof payment;
+  } catch (e) {
+    console.error("verify: could not fetch payment from Razorpay", e);
+    return NextResponse.json({ error: "Could not confirm payment" }, { status: 502 });
+  }
+
+  const paidOk = payment.status === "captured" || payment.status === "authorized";
+  if (
+    !paidOk ||
+    payment.order_id !== razorpay_order_id ||
+    Number(payment.amount) !== Number(row.amount)
+  ) {
+    return NextResponse.json({ error: "Payment not verified" }, { status: 400 });
+  }
+
+  const status = profile ? gatedStatus(profile, row.amount) : "paid";
+  // Never downgrade a row the webhook already advanced; unique payment_id also
+  // blocks reusing one payment across orders.
+  await sql`
+    update superchats
+    set status = ${status},
+        razorpay_payment_id = coalesce(razorpay_payment_id, ${razorpay_payment_id}),
+        paid_at = coalesce(paid_at, now())
+    where id = ${row.id} and status in ('created', 'failed', 'paid')
+  `;
+
+  return NextResponse.json({ ok: true, status });
+}

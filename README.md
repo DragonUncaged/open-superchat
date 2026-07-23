@@ -1,0 +1,156 @@
+# OpenSuperChat
+
+A self-hostable, open-source **Super Chat** for creators. Viewers pay + attach a message through
+the creator's **own Razorpay account** — money goes straight to you (0% platform cut, only
+Razorpay's standard fees). Paid messages animate on a real-time **OBS overlay** during the stream.
+**The amount decides the color, max message length, and pin duration** — YouTube's Super Chat
+ladder, without YouTube's 30%.
+
+Built with **Next.js (App Router) + TypeScript**, **Supabase** (Postgres + Auth + Realtime),
+**Razorpay** (Orders + Checkout + webhooks).
+
+> Full specs: [`docs/technical-design.md`](docs/technical-design.md) (architecture) and
+> [`docs/design.md`](docs/design.md) (visual/UX brief). Working notes: [`CLAUDE.md`](CLAUDE.md).
+
+## Screenshots
+
+### Public tip page — the amount ignites the whole card into its tier color
+
+| Desktop | Mobile (Red tier) |
+|---------|-------------------|
+| ![Tip page, desktop](docs/screenshots/tip-desktop.png) | ![Tip page, mobile](docs/screenshots/tip-mobile.png) |
+
+### Allowlisted login &amp; role-based dashboard access
+
+| Login (allowlist only) | Settings → Dashboard access (admin vs view-only) |
+|------------------------|--------------------------------------------------|
+| ![Login](docs/screenshots/login.png) | ![Settings](docs/screenshots/settings.png) |
+
+## Features (current state)
+
+- **Public tip page** (`/tip`) — mobile-first, tier colors ignite as the amount rises, live
+  character counter bound to the tier, "add ₹X to keep your full message" nudge, live on-stream
+  preview, anonymous mode, confetti success state. Desktop + mobile layouts.
+- **Payments** — Razorpay Orders + Checkout. Tier and message length are re-derived and enforced
+  **server-side**; the webhook is the authoritative source of truth and is idempotent.
+- **Login & access control** — allowlist-only (no public signup), email/password + magic link,
+  **admin vs view-only roles**, access-denied screen, enforced at three layers (middleware →
+  server-side dashboard gate → Postgres RLS).
+- **Settings** (`/dashboard/settings`) — profile (name, tagline, LIVE badge), **dashboard access
+  manager** (add/remove members, choose role, last-admin lockout protection), connection status.
+
+Not built yet (next milestones): OBS overlay + Realtime broadcast, earnings dashboard,
+moderation feed, history/CSV export, setup wizard.
+
+## The tier ladder
+
+| Tier | Min ₹ | Color | Max chars | Pinned |
+|------|-------|-------|-----------|--------|
+| Blue | 29 | `#2196F3` | 50 | ~15s ticker |
+| Light Blue | 80 | `#00B8D4` | 100 | ~30s ticker |
+| Green | 200 | `#00C853` | 150 | 2 min |
+| Yellow | 450 | `#FFC400` | 200 | 5 min |
+| Orange | 1,000 | `#FF6D00` | 225 | 10 min |
+| Magenta | 2,000 | `#F50057` | 250 | 30 min |
+| Red | 5,000 | `#D50000` | 270 | 1 hour |
+| Deep Red | 10,000 | `#B71C1C` | 350 | until dismissed |
+
+Seeded into the `tiers` table; editable per creator.
+
+## Setup
+
+### 1. Prerequisites
+
+- Node 20+ · a [Supabase](https://supabase.com) project · a [Razorpay](https://razorpay.com)
+  account (test keys are fine to start)
+
+### 2. Install & configure
+
+```bash
+git clone <this repo> && cd open-superchat
+npm install
+cp .env.example .env.local
+```
+
+Fill `.env.local`:
+
+| Variable | Where to get it |
+|----------|-----------------|
+| `DATABASE_URL` | Supabase → Connect → **Session pooler** string (the direct `db.*` host is IPv6-only; use the pooler on IPv4 networks) |
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://<project-ref>.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Settings → API Keys → **publishable** key |
+| `SUPABASE_SERVICE_ROLE_KEY` | same page → **secret** key (needed for the overlay milestone) |
+| `NEXT_PUBLIC_RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | Razorpay → Account & Settings → API Keys |
+| `RAZORPAY_WEBHOOK_SECRET` | set when you create the webhook (step 5) |
+| `OVERLAY_TOKEN` | any long random string (`openssl rand -hex 24`) |
+
+### 3. Database
+
+Apply the migrations in order against your Supabase Postgres:
+
+```bash
+psql "$DATABASE_URL" -f supabase/migrations/0001_init.sql
+psql "$DATABASE_URL" -f supabase/migrations/0002_admin_roles.sql
+```
+
+Then put **your** email on the allowlist (0001 seeds a default one — change it):
+
+```sql
+insert into admins (email, role) values ('you@example.com', 'admin')
+  on conflict (email) do update set role = 'admin';
+```
+
+### 4. Run
+
+```bash
+npm run dev
+```
+
+- Tip page: `http://localhost:3000/tip`
+- Dashboard: `http://localhost:3000/dashboard/settings` → redirected to `/login` →
+  **First time? Set a password** (only allowlisted emails can create an account).
+  If Supabase's *Confirm email* is on (default), click the link it emails you, then sign in.
+
+Test payments: card `4100 2800 0000 1007` (success) · `5500 6700 0000 1002` (failure) · UPI
+`success@razorpay` / `failure@razorpay` (UPI must be enabled in Razorpay → Payment Methods).
+
+### 5. Webhook (authoritative payment path)
+
+In the Razorpay dashboard create a webhook pointing at `https://<your-host>/api/webhook`
+(use a tunnel like `ngrok`/`cloudflared` for local dev) with events `payment.captured`,
+`payment.failed`, `refund.processed`, and paste its secret into `RAZORPAY_WEBHOOK_SECRET`.
+Without it, the UI still works via the checkout fast-path, but failed/refunded payments never
+reach the database and a buyer whose browser closes mid-payment won't be recorded.
+
+## Access control model
+
+- **Allowlist, not signup** — the `admins` table decides who can ever get in. Sign-up is refused
+  server-side for any email not on it; magic links won't create accounts either.
+- **Roles** — `admin` (full control) or `viewer` (read-only). Managed in Settings → Dashboard
+  access. You can't remove or demote the last admin.
+- **Three enforcement layers** — middleware (session required for `/dashboard`), a server-side
+  layout gate (session email must be on the allowlist, else an access-denied screen), and RLS
+  policies on every table keyed to the allowlist (viewers get read-only policies).
+- Payment routes (`/api/orders`, `/api/verify`, `/api/webhook`) are public by design — fans
+  don't log in. They're rate-limited and enforce tiers server-side.
+
+## Data notes
+
+- Amounts are stored in **paise** (`superchats.amount`); tier thresholds are in ₹.
+- A `superchats` row is inserted at **order creation** (`status='created'`), *before* payment —
+  the webhook needs somewhere to land even if the buyer's browser dies. Rows that never get paid
+  are swept automatically after 24 hours and are excluded from every stat/feed query
+  (which filter on `status in ('paid','approved','shown')`).
+- Status lifecycle: `created → paid → approved → shown`, with `hidden/refunded/failed` side-states.
+
+## Security posture
+
+Verified: HMAC signature checks on both payment paths (timing-safe), server-side tier/length
+enforcement, parameterized SQL throughout, text-only rendering (no HTML sinks), RLS on all
+tables, secrets only in `.env.local` (gitignored). Rate limiting is in-memory (dev-grade) — put
+Redis/Upstash behind it before heavy production use, and consider Cloudflare Access in front of
+`/dashboard` as an extra wall (see `docs/technical-design.md` §9).
+
+## License
+
+MIT (or your choice — this is your self-hosted deployment).
