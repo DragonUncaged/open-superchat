@@ -20,7 +20,7 @@ export async function POST(req: Request) {
 
   if (!process.env.RAZORPAY_WEBHOOK_SECRET) {
     console.warn("webhook received but RAZORPAY_WEBHOOK_SECRET is not set");
-    return NextResponse.json({ error: "Webhook not configured" }, { status: 503 });
+    return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
   if (!signature || !verifyWebhookSignature(rawBody, signature)) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });

@@ -5,7 +5,20 @@ import { createSupabaseServer } from "@/lib/supabase/server";
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const code = url.searchParams.get("code");
-  const next = url.searchParams.get("next") ?? "/dashboard/settings";
+  let next = url.searchParams.get("next") ?? "/dashboard/settings";
+
+  // Validate next is a relative URL on the same origin to prevent open redirects
+  if (!next.startsWith("/")) {
+    next = "/dashboard/settings";
+  }
+  try {
+    const nextUrl = new URL(next, url.origin);
+    if (nextUrl.origin !== url.origin) {
+      next = "/dashboard/settings";
+    }
+  } catch {
+    next = "/dashboard/settings";
+  }
 
   if (code) {
     const supabase = await createSupabaseServer();

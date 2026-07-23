@@ -48,10 +48,8 @@ export async function POST(req: Request) {
   const supabase = await createSupabaseServer();
   const { data, error } = await supabase.auth.signUp({ email, password });
   if (error) {
-    const msg = /already registered/i.test(error.message)
-      ? "Access denied"
-      : error.message;
-    return NextResponse.json({ error: msg }, { status: 400 });
+    // Return generic error message to avoid information disclosure
+    return NextResponse.json({ error: "Access denied" }, { status: 400 });
   }
 
   return NextResponse.json({

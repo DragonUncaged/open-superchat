@@ -7,25 +7,34 @@ export function validateCsrfOrigin(req: Request): boolean {
   const referer = req.headers.get("referer");
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
-  // Allow requests from the same origin or when no origin header (can happen on same-origin requests)
-  if (origin && !origin.startsWith(appUrl)) {
-    return false;
-  }
+  try {
+    const appBaseUrl = new URL(appUrl);
 
-  // If referer is present, validate it matches the app domain
-  if (referer) {
-    try {
+    // Origin header validation - if present, must match exactly
+    if (origin) {
+      const originUrl = new URL(origin);
+      if (originUrl.origin !== appBaseUrl.origin) {
+        return false;
+      }
+    }
+
+    // Referer header validation - if present, must match app domain
+    if (referer) {
       const refererUrl = new URL(referer);
-      const appBaseUrl = new URL(appUrl);
       if (refererUrl.origin !== appBaseUrl.origin) {
         return false;
       }
-    } catch {
+    }
+
+    // At least one header (origin or referer) should be present for state-changing operations
+    if (!origin && !referer) {
       return false;
     }
-  }
 
-  return true;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function csrfErrorResponse() {
