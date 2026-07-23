@@ -5,6 +5,7 @@ import { getRazorpay, razorpayConfigured } from "@/lib/razorpay";
 import { tierForAmount, clampMessage, MAX_AMOUNT, DEFAULT_TIERS } from "@/lib/tiers";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
 import { applyRetention } from "@/lib/retention";
+import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
 
 export const runtime = "nodejs";
 
@@ -17,6 +18,9 @@ function sanitize(s: unknown, max: number): string {
 }
 
 export async function POST(req: Request) {
+  if (!validateCsrfOrigin(req)) {
+    return csrfErrorResponse();
+  }
   if (!rateLimit(`orders:${clientIp(req)}`, 10, 60_000)) {
     return NextResponse.json({ error: "Too many requests — slow down" }, { status: 429 });
   }

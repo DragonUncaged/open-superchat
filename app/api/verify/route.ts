@@ -3,6 +3,7 @@ import { sql, getProfile } from "@/lib/db";
 import { verifyCheckoutSignature, getRazorpay } from "@/lib/razorpay";
 import { gatedStatus } from "@/lib/moderation";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
+import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
 
 export const runtime = "nodejs";
 
@@ -17,6 +18,9 @@ export const runtime = "nodejs";
 // A valid signature alone is not trusted — we re-read the payment server-side,
 // so a forged or replayed client callback can never mark a row paid.
 export async function POST(req: Request) {
+  if (!validateCsrfOrigin(req)) {
+    return csrfErrorResponse();
+  }
   if (!rateLimit(`verify:${clientIp(req)}`, 20, 60_000)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
