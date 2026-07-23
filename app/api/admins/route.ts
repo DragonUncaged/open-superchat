@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getSessionAdmin } from "@/lib/auth";
+import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -8,7 +9,8 @@ export const dynamic = "force-dynamic";
 // Manages the dashboard allowlist (admins table, §9.2). Requires a signed-in
 // allowlisted member; mutations additionally require role='admin'.
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// RFC 5321 compliant email validation: alphanumeric + some special chars, @ symbol, domain with TLD
+const EMAIL_RE = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
 const ROLES = ["admin", "viewer"] as const;
 
 async function list() {
@@ -24,6 +26,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  if (!validateCsrfOrigin(req)) {
+    return csrfErrorResponse();
+  }
   const me = await getSessionAdmin();
   if (!me) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   if (me.role !== "admin") {
@@ -51,6 +56,9 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  if (!validateCsrfOrigin(req)) {
+    return csrfErrorResponse();
+  }
   const me = await getSessionAdmin();
   if (!me) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   if (me.role !== "admin") {

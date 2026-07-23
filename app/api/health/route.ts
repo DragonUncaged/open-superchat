@@ -5,6 +5,7 @@ import { razorpayConfigured } from "@/lib/razorpay";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Health check endpoint — only returns overall status, never exposes secret config
 export async function GET() {
   let db = false;
   try {
@@ -15,12 +16,5 @@ export async function GET() {
   }
   return NextResponse.json({
     ok: db && razorpayConfigured(),
-    db,
-    razorpay: razorpayConfigured(),
-    razorpayKeyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ?? null,
-    webhookSecret: Boolean(process.env.RAZORPAY_WEBHOOK_SECRET),
-    supabaseKeys: Boolean(
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY
-    ),
   });
 }

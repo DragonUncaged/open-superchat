@@ -2,12 +2,16 @@ import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { createSupabaseServer, supabaseConfigured } from "@/lib/supabase/server";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
+import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
 
 export const runtime = "nodejs";
 
 // First-time account setup, gated by the allowlist BEFORE any account is
 // created: strangers cannot create auth users at all through the app.
 export async function POST(req: Request) {
+  if (!validateCsrfOrigin(req)) {
+    return csrfErrorResponse();
+  }
   if (!rateLimit(`signup:${clientIp(req)}`, 5, 60_000)) {
     return NextResponse.json({ error: "Too many attempts — try again in a minute" }, { status: 429 });
   }
@@ -36,7 +40,7 @@ export async function POST(req: Request) {
   `;
   if (!listed.length) {
     return NextResponse.json(
-      { error: "This email isn't on the allowlist — ask the owner to add you first" },
+      { error: "Access denied" },
       { status: 403 }
     );
   }
@@ -45,7 +49,7 @@ export async function POST(req: Request) {
   const { data, error } = await supabase.auth.signUp({ email, password });
   if (error) {
     const msg = /already registered/i.test(error.message)
-      ? "This account already exists — sign in instead"
+      ? "Access denied"
       : error.message;
     return NextResponse.json({ error: msg }, { status: 400 });
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { sql, getProfile } from "@/lib/db";
 import { getSessionAdmin } from "@/lib/auth";
+import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +15,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  if (!validateCsrfOrigin(req)) {
+    return csrfErrorResponse();
+  }
   const me = await getSessionAdmin();
   if (!me) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   if (me.role !== "admin") {

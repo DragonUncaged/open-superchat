@@ -1,4 +1,16 @@
-// Dev-grade in-memory rate limiter (per instance). Swap for Upstash/Redis in prod.
+// SECURITY WARNING: In-memory rate limiter (per instance, per request).
+// This is NOT suitable for production with multiple instances, load balancers, or serverless.
+// Each instance has separate memory that resets on restart.
+//
+// REQUIRED FOR PRODUCTION:
+// 1. Replace with Redis-based rate limiter (e.g., Upstash: https://upstash.com/)
+// 2. Use a package like `@upstash/ratelimit` or similar
+// 3. Update all rateLimit() calls to work with async Redis
+//
+// Current implementation prevents spam within a single instance, but distributed
+// attackers can bypass by targeting different instances simultaneously.
+// For self-hosted deployments, use a shared Redis instance instead of in-memory state.
+
 const hits = new Map<string, number[]>();
 
 export function rateLimit(key: string, limit: number, windowMs: number): boolean {
