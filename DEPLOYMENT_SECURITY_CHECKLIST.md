@@ -12,7 +12,12 @@
   - [ ] `NEXT_PUBLIC_RAZORPAY_KEY_ID` - Razorpay publishable key
   - [ ] `RAZORPAY_KEY_SECRET` - Razorpay secret (server-only)
   - [ ] `RAZORPAY_WEBHOOK_SECRET` - Razorpay webhook signing secret
-  - [ ] `NEXT_PUBLIC_APP_URL` - Full URL where app is hosted (for CSRF validation)
+  - [ ] `NEXT_PUBLIC_APP_URL` - Full URL where app is hosted (optional; CSRF now
+        derives the expected host from the request, so this is only needed when a
+        reverse proxy rewrites `Host` and does not send `X-Forwarded-Host`)
+- [ ] **`NEXT_PUBLIC_*` values must be present at BUILD time**, not just at run time —
+      Next.js inlines them into the bundles. Setting them only in `docker run -e` /
+      the process environment leaves the built image with the old (or empty) values.
 
 ### Payment Processing
 - [ ] **Test Mode Only**: Ensure `NEXT_PUBLIC_RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` are from test account

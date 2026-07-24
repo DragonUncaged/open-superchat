@@ -48,10 +48,29 @@ export async function POST(req: Request) {
   if (!EMAIL_RE.test(email) || email.length > 254) {
     return NextResponse.json({ error: "Enter a valid email address" }, { status: 400 });
   }
-  await sql`
-    insert into admins (email, role) values (${email}, ${role})
-    on conflict (email) do update set role = ${role}
-  `;
+  if (role === "viewer") {
+    // Demoting the last admin locks everyone out of settings just as
+    // permanently as deleting them, and only direct SQL access could undo it.
+    // The subquery guard lives inside the statement so two admins demoting each
+    // other at the same time can't both slip through.
+    const changed = await sql<{ email: string }[]>`
+      insert into admins (email, role) values (${email}, 'viewer')
+      on conflict (email) do update set role = 'viewer'
+        where (select count(*) from admins a where a.role = 'admin' and a.email <> admins.email) > 0
+      returning email
+    `;
+    if (!changed.length) {
+      return NextResponse.json(
+        { error: "You can't demote the last admin — promote someone else first" },
+        { status: 400 }
+      );
+    }
+  } else {
+    await sql`
+      insert into admins (email, role) values (${email}, 'admin')
+      on conflict (email) do update set role = 'admin'
+    `;
+  }
   return NextResponse.json({ admins: await list(), me });
 }
 

@@ -34,6 +34,13 @@ match the design 1:1) · `postgres` (postgres.js) for server-side DB access · `
   Razorpay needs `https://*.razorpay.com` in script-src (checkout.js + cdn risk bundle) and
   frame-src (the Checkout iframe is on api.razorpay.com). Always re-verify in a browser after
   touching it — a broken CSP fails silently server-side.
+- **CSRF**: `lib/csrf.ts` compares the Origin/Referer **host** against the host this
+  request was addressed to (`X-Forwarded-Host` when `TRUST_PROXY!==false`, else `Host`),
+  plus `NEXT_PUBLIC_APP_URL` if set. It must not key off `NEXT_PUBLIC_APP_URL` alone:
+  Next.js inlines `NEXT_PUBLIC_*` at **build** time, so a self-hoster who builds once and
+  sets it at run time gets a silent 403 on every POST (tip, verify, signup, settings).
+  Scheme is deliberately not compared — `Host` carries none, and guessing breaks behind
+  TLS-terminating proxies.
 - **Rate limiting**: keyed on `X-Forwarded-For`, which clients control. `TRUST_PROXY=false`
   disables that (everyone shares one bucket) for deployments with no reverse proxy in front.
   The bucket Map is capped at 20k keys with a shared overflow bucket beyond that.
