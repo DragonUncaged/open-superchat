@@ -53,6 +53,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true }); // Malformed payload; ignore
     }
 
+    // Fetch the expected superchat row to verify amount matches (defense-in-depth)
+    const expected = await sql<{ id: string; amount: number }[]>`
+      select id, amount from superchats
+      where razorpay_order_id = ${payment.order_id}
+      limit 1
+    `;
+    if (!expected.length) {
+      return NextResponse.json({ ok: true }); // Unknown order; ignore
+    }
+    if (expected[0].amount !== payment.amount) {
+      // Amount mismatch — log but don't update (webhook signed, so this is rare)
+      console.error(`webhook amount mismatch: expected ${expected[0].amount}, got ${payment.amount}`);
+      return NextResponse.json({ ok: true });
+    }
+
     const profile = await getProfile();
     const status = profile ? gatedStatus(profile, payment.amount) : "paid";
 

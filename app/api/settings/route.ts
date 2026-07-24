@@ -78,12 +78,42 @@ export async function POST(req: Request) {
   const moderationMode = ["auto", "approve", "hold_below"].includes(body.moderation_mode as string)
     ? (body.moderation_mode as string)
     : profile.moderation_mode;
-  const holdBelowAmount =
+
+  // When switching to hold_below mode, require a valid threshold; can't use 0
+  // (default) as that would auto-approve all payments, defeating the purpose.
+  let holdBelowAmount = profile.hold_below_amount;
+  if (moderationMode === "hold_below") {
+    if (
+      Number.isInteger(body.hold_below_amount) &&
+      (body.hold_below_amount as number) >= 1 &&
+      (body.hold_below_amount as number) <= 500000
+    ) {
+      holdBelowAmount = body.hold_below_amount as number;
+    } else if (
+      typeof body.hold_below_amount !== "undefined" &&
+      body.moderation_mode === "hold_below"
+    ) {
+      // User tried to set hold_below mode but provided invalid threshold
+      return NextResponse.json(
+        { error: "hold_below mode requires an amount between ₹1 and ₹500000" },
+        { status: 400 }
+      );
+    }
+    // If no threshold provided but mode is hold_below, keep existing or reject if unset
+    if (!holdBelowAmount) {
+      return NextResponse.json(
+        { error: "hold_below mode requires an amount between ₹1 and ₹500000" },
+        { status: 400 }
+      );
+    }
+  } else if (
     Number.isInteger(body.hold_below_amount) &&
     (body.hold_below_amount as number) >= 1 &&
     (body.hold_below_amount as number) <= 500000
-      ? (body.hold_below_amount as number)
-      : profile.hold_below_amount;
+  ) {
+    // Allow updating the threshold even if not in hold_below mode yet
+    holdBelowAmount = body.hold_below_amount as number;
+  }
 
   const retentionMode = ["unlimited", "count", "days"].includes(body.retention_mode as string)
     ? (body.retention_mode as string)
