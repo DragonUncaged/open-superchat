@@ -89,16 +89,26 @@ Fill `.env.local`:
 Apply the migrations in order against your Supabase Postgres:
 
 ```bash
-psql "$DATABASE_URL" -f supabase/migrations/0001_init.sql
-psql "$DATABASE_URL" -f supabase/migrations/0002_admin_roles.sql
+for f in supabase/migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done
 ```
 
-Then put **your** email on the allowlist (0001 seeds a default one — change it):
+The schema deliberately seeds **no admin** — a hard-coded email in a migration would
+be a standing backdoor into every deployment that ran it. So a fresh install starts
+with an empty allowlist, and because sign-up is allowlist-gated, nobody can get in
+until you claim the instance. Do that with `BOOTSTRAP_ADMIN_EMAIL` in `.env.local`:
 
-```sql
-insert into admins (email, role) values ('you@example.com', 'admin')
-  on conflict (email) do update set role = 'admin';
+```bash
+BOOTSTRAP_ADMIN_EMAIL=you@example.com
 ```
+
+Sign up once at `/login` with that address and you become the first admin. The
+variable is only honoured while `admins` is still empty, so it can't be used to
+escalate later — you can unset it afterwards. (Prefer SQL? `insert into admins
+(email, role) values ('you@example.com', 'admin');` does the same thing.)
+
+Upgrading an install created before this change? `0006_drop_seeded_admin.sql`
+removes the old seeded address, and `select * from admins` should list only people
+you recognise.
 
 ### 4. Run
 

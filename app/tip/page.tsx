@@ -4,14 +4,17 @@ import { DEFAULT_TIERS, MIN_AMOUNT, type Tier } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
 
+// Shown only when the profile row is missing or the DB read fails. Kept
+// generic: a self-hosted install must never render someone else's name, handle
+// or "live" badge to its visitors.
 const FALLBACK: TipProfile = {
-  displayName: "CarryZone",
-  handle: "carryzone",
-  tagline: "Daily BGMI grind • Rank pushes • Custom rooms every Friday",
+  displayName: "Creator",
+  handle: null,
+  tagline: null,
   accent: "#7C5CFF",
   presets: [40, 100, 500, 1000, 2000, 5000],
   minAmount: MIN_AMOUNT,
-  isLive: true,
+  isLive: false,
 };
 
 export default async function Tip() {

@@ -24,6 +24,14 @@ match the design 1:1) · `postgres` (postgres.js) for server-side DB access · `
   local dev works without a webhook. `/api/webhook` is authoritative and idempotent
   (first-transition-only via status guard); Realtime broadcast is a TODO stub inside it.
 - **Moderation gate**: `lib/moderation.ts` — auto / approve / hold_below from `profiles`.
+- **No seeded admin**: `0001` used to `insert into admins values ('ankit.r@even.in')`, so every
+  self-hoster who ran the migrations granted that address dashboard admin on their own
+  deployment — a backdoor, since the allowlist gates signup, the dashboard and all RLS.
+  The seed is gone; `0006_drop_seeded_admin.sql` removes it from existing installs (skipped
+  when it is the only admin, so it can't lock anyone out). A fresh install therefore has an
+  **empty** allowlist and nobody can sign up: `BOOTSTRAP_ADMIN_EMAIL` claims the instance
+  once, honoured only while `admins` is empty (`insert … where not exists`, so it's atomic
+  and inert forever after). Never put an identity in a migration.
 - **Admin allowlist**: `admins` table + RLS policies key off `auth.jwt()->>'email'`.
   Settings page manages it via `/api/admins` (last-admin delete is blocked). **No auth yet** —
   dashboard/API are open until the auth milestone (middleware + Supabase Auth). Do not deploy

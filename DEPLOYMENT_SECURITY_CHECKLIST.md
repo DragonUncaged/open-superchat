@@ -28,7 +28,12 @@
 - [ ] Test refund handling
 
 ### Database
-- [ ] Database created and migrations applied (0001_init → 0004_retention)
+- [ ] Database created and **all** migrations applied, in order, through
+      `0006_drop_seeded_admin.sql`
+- [ ] **`select email, role from admins;` lists only people you recognise.** Migrations
+      before this release seeded a hard-coded address into the allowlist, which is a
+      standing backdoor: the allowlist is what sign-up, the dashboard gate and every RLS
+      policy key off. Delete anything you did not add yourself.
 - [ ] Row-level security (RLS) enabled on all tables
 - [ ] Policies verified:
   - [ ] Admins can READ all tables
@@ -77,9 +82,11 @@
 - [ ] Verify `paid_at` timestamp updates in database
 
 ### Initial Admin Setup
-- [ ] First admin email pre-seeded in `admins` table
+- [ ] `BOOTSTRAP_ADMIN_EMAIL` set to **your** address, then claimed by signing up once
+      at `/login` (it is only honoured while `admins` is empty; unset it afterwards)
 - [ ] Second admin invited (optional but recommended for redundancy)
 - [ ] Verify both can login and access dashboard
+- [ ] Re-check `select email, role from admins;` — nothing you did not add
 
 ### Final Verification
 - [ ] Tip page loads correctly

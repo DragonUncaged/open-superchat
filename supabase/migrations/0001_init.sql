@@ -112,11 +112,18 @@ end $$;
 
 -- ── Seeds ──────────────────────────────────────────────────────────────────
 
-insert into admins (email) values ('ankit.r@even.in') on conflict do nothing;
+-- NO admin is seeded on purpose. `admins` is the dashboard allowlist, so any
+-- email hard-coded here would be a standing backdoor into every deployment
+-- that ever runs this file. Claim a fresh install by setting
+-- BOOTSTRAP_ADMIN_EMAIL in the environment and signing up once at /login —
+-- /api/auth/signup only honours that variable while `admins` is still empty
+-- (see 0006_drop_seeded_admin.sql for the removal of the old seeded row).
 
-insert into profiles (handle, display_name, tagline, currency, razorpay_key_id, preset_amounts, min_amount, is_live)
-select 'carryzone', 'CarryZone', 'Daily BGMI grind • Rank pushes • Custom rooms every Friday',
-       'INR', 'rzp_test_TAMAaddjQloNK2', '{40,100,500,1000,2000,5000}', 29, true
+-- Placeholder creator profile so the tip page and the tier ladder below have
+-- something to hang off. Edit it from Dashboard → Settings; the Razorpay key
+-- comes from NEXT_PUBLIC_RAZORPAY_KEY_ID, never from this row.
+insert into profiles (handle, display_name, tagline, currency, preset_amounts, min_amount, is_live)
+select null, 'Creator', null, 'INR', '{40,100,500,1000,2000,5000}', 29, false
 where not exists (select 1 from profiles);
 
 -- The 8-tier YouTube-style ladder (§6)
