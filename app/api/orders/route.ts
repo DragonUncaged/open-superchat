@@ -70,13 +70,19 @@ export async function POST(req: Request) {
 
   let order: { id: string };
   try {
-    order = (await getRazorpay().orders.create({
+    const response = (await getRazorpay().orders.create({
       amount: amountPaise,
       currency: profile.currency || "INR",
       receipt,
       payment_capture: true, // capture immediately — don't rely on account default
       notes: { sender: senderName ?? "Anonymous", tier: tier.name },
-    })) as { id: string };
+    })) as unknown;
+    const resp = response as Record<string, unknown>;
+    if (typeof resp?.id !== "string" || !resp.id.trim()) {
+      console.error("razorpay order create returned invalid response:", response);
+      return NextResponse.json({ error: "Could not create the payment order" }, { status: 502 });
+    }
+    order = resp as { id: string };
   } catch (e) {
     console.error("razorpay order create failed:", e);
     return NextResponse.json({ error: "Could not create the payment order" }, { status: 502 });

@@ -27,5 +27,11 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
 
 export function clientIp(req: Request): string {
   const fwd = req.headers.get("x-forwarded-for");
-  return fwd?.split(",")[0].trim() || "local";
+  if (!fwd) return "local";
+  const ip = fwd.split(",")[0].trim();
+  // Basic validation: should look like an IP (IPv4 or IPv6)
+  if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$|^[a-f0-9:]+$/.test(ip)) {
+    return ip;
+  }
+  return "local";
 }

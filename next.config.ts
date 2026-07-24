@@ -38,6 +38,10 @@ const nextConfig: NextConfig = {
             key: "X-Permitted-Cross-Domain-Policies",
             value: "none",
           },
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'self'; script-src 'self' https://checkout.razorpay.com; frame-src 'self' https://checkout.razorpay.com; connect-src 'self' https://checkout.razorpay.com https://api.razorpay.com; style-src 'self' 'unsafe-inline'",
+          },
         ],
       },
     ];

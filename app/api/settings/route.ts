@@ -91,7 +91,7 @@ export async function POST(req: Request) {
       holdBelowAmount = body.hold_below_amount as number;
     } else if (
       typeof body.hold_below_amount !== "undefined" &&
-      body.moderation_mode === "hold_below"
+      moderationMode === "hold_below"
     ) {
       // User tried to set hold_below mode but provided invalid threshold
       return NextResponse.json(

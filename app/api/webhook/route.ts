@@ -41,12 +41,14 @@ export async function POST(req: Request) {
   if (event.event === "payment.captured") {
     const payload = event.payload as { payment?: { entity?: unknown } } | undefined;
     const payment = payload?.payment?.entity as PaymentEntity | undefined;
+    // Trim and validate strings
+    const orderId = payment?.order_id?.trim();
+    const paymentId = payment?.id?.trim();
     if (
-      !payment?.order_id ||
+      !orderId ||
       typeof payment?.order_id !== "string" ||
-      !payment?.order_id.trim() ||
+      !paymentId ||
       typeof payment?.id !== "string" ||
-      !payment?.id.trim() ||
       typeof payment?.amount !== "number" ||
       payment?.amount <= 0
     ) {
@@ -56,7 +58,7 @@ export async function POST(req: Request) {
     // Fetch the expected superchat row to verify amount matches (defense-in-depth)
     const expected = await sql<{ id: string; amount: number }[]>`
       select id, amount from superchats
-      where razorpay_order_id = ${payment.order_id}
+      where razorpay_order_id = ${orderId}
       limit 1
     `;
     if (!expected.length) {
@@ -75,12 +77,12 @@ export async function POST(req: Request) {
     const advanced = await sql<{ id: string }[]>`
       update superchats
       set status = ${status},
-          razorpay_payment_id = ${payment.id},
+          razorpay_payment_id = ${paymentId},
           razorpay_fee = ${payment.fee ?? null},
           paid_at = coalesce(paid_at, now())
-      where razorpay_order_id = ${payment.order_id}
+      where razorpay_order_id = ${orderId}
         and status in ('created', 'paid', 'failed')
-        and (razorpay_payment_id is null or razorpay_payment_id = ${payment.id})
+        and (razorpay_payment_id is null or razorpay_payment_id = ${paymentId})
       returning id
     `;
 
@@ -96,10 +98,11 @@ export async function POST(req: Request) {
     // never advanced past 'created', so a captured payment is never deleted.
     const payload = event.payload as { payment?: { entity?: unknown } } | undefined;
     const payment = payload?.payment?.entity as PaymentEntity | undefined;
-    if (payment?.order_id && typeof payment.order_id === "string" && payment.order_id.trim()) {
+    const orderId = payment?.order_id?.trim();
+    if (orderId) {
       await sql`
         delete from superchats
-        where razorpay_order_id = ${payment.order_id} and status = 'created'
+        where razorpay_order_id = ${orderId} and status = 'created'
       `;
     }
     return NextResponse.json({ ok: true });
@@ -109,10 +112,13 @@ export async function POST(req: Request) {
     // Razorpay refund.processed has refund in payload, not payment
     const payload = event.payload as { refund?: { entity?: unknown } } | undefined;
     const refund = payload?.refund?.entity as RefundEntity | undefined;
-    if (refund?.payment_id && typeof refund.payment_id === "string" && refund.payment_id.trim()) {
+    const paymentId = refund?.payment_id?.trim();
+    if (paymentId) {
+      // Only refund if payment was previously approved or paid, not if it's still in created state
       await sql`
         update superchats set status = 'refunded'
-        where razorpay_payment_id = ${refund.payment_id}
+        where razorpay_payment_id = ${paymentId}
+          and status in ('paid', 'approved')
       `;
     }
     return NextResponse.json({ ok: true });
@@ -122,10 +128,13 @@ export async function POST(req: Request) {
     // payment.refunded includes payment in payload
     const payload = event.payload as { payment?: { entity?: unknown } } | undefined;
     const payment = payload?.payment?.entity as PaymentEntity | undefined;
-    if (payment?.id && typeof payment.id === "string" && payment.id.trim()) {
+    const paymentId = payment?.id?.trim();
+    if (paymentId) {
+      // Only refund if payment was previously approved or paid, not if it's still in created state
       await sql`
         update superchats set status = 'refunded'
-        where razorpay_payment_id = ${payment.id}
+        where razorpay_payment_id = ${paymentId}
+          and status in ('paid', 'approved')
       `;
     }
     return NextResponse.json({ ok: true });

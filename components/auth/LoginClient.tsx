@@ -20,7 +20,11 @@ type Mode = "signin" | "signup" | "magic";
 export default function LoginClient() {
   const router = useRouter();
   const params = useSearchParams();
-  const next = params.get("next") ?? "/dashboard/settings";
+  let next = params.get("next") ?? "/dashboard/settings";
+  // Validate next is a relative URL on the same origin to prevent open redirects
+  if (!next.startsWith("/")) {
+    next = "/dashboard/settings";
+  }
 
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
