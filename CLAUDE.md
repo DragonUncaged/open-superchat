@@ -28,6 +28,15 @@ match the design 1:1) · `postgres` (postgres.js) for server-side DB access · `
   Settings page manages it via `/api/admins` (last-admin delete is blocked). **No auth yet** —
   dashboard/API are open until the auth milestone (middleware + Supabase Auth). Do not deploy
   publicly before that.
+- **CSP**: lives in `next.config.ts`. `script-src` MUST keep `'unsafe-inline'` — the App
+  Router streams its RSC payload through inline `self.__next_f.push(...)` tags, so a
+  nonce-less `script-src 'self'` blocks hydration and the tip page renders but is dead.
+  Razorpay needs `https://*.razorpay.com` in script-src (checkout.js + cdn risk bundle) and
+  frame-src (the Checkout iframe is on api.razorpay.com). Always re-verify in a browser after
+  touching it — a broken CSP fails silently server-side.
+- **Rate limiting**: keyed on `X-Forwarded-For`, which clients control. `TRUST_PROXY=false`
+  disables that (everyone shares one bucket) for deployments with no reverse proxy in front.
+  The bucket Map is capped at 20k keys with a shared overflow bucket beyond that.
 - **Tip page states**: `?debug=1` shows the Default/Processing/Success/Failed preview chips.
 - Port 3000 is often taken by another project; `npm run dev` lands on 3001.
 

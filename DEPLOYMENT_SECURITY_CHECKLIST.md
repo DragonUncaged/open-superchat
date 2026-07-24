@@ -112,6 +112,14 @@
 
 ### Before Going Public
 - [ ] Rate limiting upgraded to Redis/Upstash for multi-instance deployments
+- [ ] `TRUST_PROXY` set correctly: leave `true` only if a reverse proxy (Vercel,
+      nginx, Cloudflare) *overwrites* `X-Forwarded-For`. If Next.js is exposed
+      directly, set `TRUST_PROXY=false` — otherwise callers spoof the header to
+      get a fresh rate-limit bucket per request.
+- [ ] Load the tip page in production and confirm the browser console is free of
+      Content-Security-Policy violations, then open Razorpay Checkout once. A CSP
+      that blocks Next.js's inline hydration scripts leaves a page that renders
+      but does nothing.
 - [ ] WAF configured (Vercel Edge Middleware or equivalent)
 - [ ] Backup strategy implemented:
   - [ ] Daily automated backups of Supabase database
