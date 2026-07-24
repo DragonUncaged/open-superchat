@@ -76,13 +76,24 @@ export async function DELETE(req: Request) {
   const admins = await list();
   const target = admins.find((a) => a.email === email);
   if (!target) return NextResponse.json({ admins, me });
-  const adminCount = admins.filter((a) => a.role === "admin").length;
-  if (target.role === "admin" && adminCount <= 1) {
-    return NextResponse.json(
-      { error: "You can't remove the last admin — promote someone else first" },
-      { status: 400 }
-    );
+
+  // Atomic protection: prevent deleting the last admin. The WHERE clause ensures
+  // we only delete if there are 2+ admins total (so at least one remains after deletion).
+  if (target.role === "admin") {
+    const result = await sql<{ email: string }[]>`
+      delete from admins
+      where email = ${email}
+        and (select count(*) from admins where role = 'admin') > 1
+      returning email
+    `;
+    if (!result.length) {
+      return NextResponse.json(
+        { error: "You can't remove the last admin — promote someone else first" },
+        { status: 400 }
+      );
+    }
+  } else {
+    await sql`delete from admins where email = ${email}`;
   }
-  await sql`delete from admins where email = ${email}`;
   return NextResponse.json({ admins: await list(), me });
 }

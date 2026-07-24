@@ -21,7 +21,11 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
     return false;
   }
   arr.push(now);
-  hits.set(key, arr);
+  if (arr.length > 0) {
+    hits.set(key, arr);
+  } else {
+    hits.delete(key); // Cleanup empty entries to prevent memory leak
+  }
   return true;
 }
 

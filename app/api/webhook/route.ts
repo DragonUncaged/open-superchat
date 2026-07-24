@@ -35,7 +35,9 @@ export async function POST(req: Request) {
 
   if (event.event === "payment.captured") {
     const payment = event.payload?.payment?.entity as PaymentEntity | undefined;
-    if (!payment?.order_id) return NextResponse.json({ ok: true });
+    if (!payment?.order_id || typeof payment?.id !== "string" || typeof payment?.amount !== "number") {
+      return NextResponse.json({ ok: true }); // Malformed payload; ignore
+    }
 
     const profile = await getProfile();
     const status = profile ? gatedStatus(profile, payment.amount) : "paid";
@@ -64,7 +66,7 @@ export async function POST(req: Request) {
     // No money moved → don't keep the row at all. Only ever removes a row that
     // never advanced past 'created', so a captured payment is never deleted.
     const payment = event.payload?.payment?.entity as PaymentEntity | undefined;
-    if (payment?.order_id) {
+    if (payment?.order_id && typeof payment.order_id === "string") {
       await sql`
         delete from superchats
         where razorpay_order_id = ${payment.order_id} and status = 'created'
@@ -75,7 +77,7 @@ export async function POST(req: Request) {
 
   if (event.event === "refund.processed" || event.event === "payment.refunded") {
     const payment = event.payload?.payment?.entity as PaymentEntity | undefined;
-    if (payment?.id) {
+    if (payment?.id && typeof payment.id === "string") {
       await sql`
         update superchats set status = 'refunded'
         where razorpay_payment_id = ${payment.id}
