@@ -12,6 +12,11 @@ type PaymentEntity = {
   fee?: number | null;
 };
 
+type RefundEntity = {
+  id: string;
+  payment_id: string;
+};
+
 // Authoritative path (technical-design.md §5): Razorpay calls this even if the
 // viewer's browser closed. Idempotent on razorpay_payment_id / status.
 export async function POST(req: Request) {
@@ -26,7 +31,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
-  let event: { event: string; payload?: Record<string, { entity?: unknown }> };
+  let event: { event: string; payload?: Record<string, unknown> };
   try {
     event = JSON.parse(rawBody);
   } catch {
@@ -34,7 +39,8 @@ export async function POST(req: Request) {
   }
 
   if (event.event === "payment.captured") {
-    const payment = event.payload?.payment?.entity as PaymentEntity | undefined;
+    const payload = event.payload as { payment?: { entity?: unknown } } | undefined;
+    const payment = payload?.payment?.entity as PaymentEntity | undefined;
     if (!payment?.order_id || typeof payment?.id !== "string" || typeof payment?.amount !== "number") {
       return NextResponse.json({ ok: true }); // Malformed payload; ignore
     }
@@ -65,7 +71,8 @@ export async function POST(req: Request) {
   if (event.event === "payment.failed") {
     // No money moved → don't keep the row at all. Only ever removes a row that
     // never advanced past 'created', so a captured payment is never deleted.
-    const payment = event.payload?.payment?.entity as PaymentEntity | undefined;
+    const payload = event.payload as { payment?: { entity?: unknown } } | undefined;
+    const payment = payload?.payment?.entity as PaymentEntity | undefined;
     if (payment?.order_id && typeof payment.order_id === "string") {
       await sql`
         delete from superchats
@@ -75,8 +82,23 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true });
   }
 
-  if (event.event === "refund.processed" || event.event === "payment.refunded") {
-    const payment = event.payload?.payment?.entity as PaymentEntity | undefined;
+  if (event.event === "refund.processed") {
+    // Razorpay refund.processed has refund in payload, not payment
+    const payload = event.payload as { refund?: { entity?: unknown } } | undefined;
+    const refund = payload?.refund?.entity as RefundEntity | undefined;
+    if (refund?.payment_id && typeof refund.payment_id === "string") {
+      await sql`
+        update superchats set status = 'refunded'
+        where razorpay_payment_id = ${refund.payment_id}
+      `;
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  if (event.event === "payment.refunded") {
+    // payment.refunded includes payment in payload
+    const payload = event.payload as { payment?: { entity?: unknown } } | undefined;
+    const payment = payload?.payment?.entity as PaymentEntity | undefined;
     if (payment?.id && typeof payment.id === "string") {
       await sql`
         update superchats set status = 'refunded'
