@@ -41,7 +41,15 @@ export async function POST(req: Request) {
   if (event.event === "payment.captured") {
     const payload = event.payload as { payment?: { entity?: unknown } } | undefined;
     const payment = payload?.payment?.entity as PaymentEntity | undefined;
-    if (!payment?.order_id || typeof payment?.id !== "string" || typeof payment?.amount !== "number") {
+    if (
+      !payment?.order_id ||
+      typeof payment?.order_id !== "string" ||
+      !payment?.order_id.trim() ||
+      typeof payment?.id !== "string" ||
+      !payment?.id.trim() ||
+      typeof payment?.amount !== "number" ||
+      payment?.amount <= 0
+    ) {
       return NextResponse.json({ ok: true }); // Malformed payload; ignore
     }
 
@@ -73,7 +81,7 @@ export async function POST(req: Request) {
     // never advanced past 'created', so a captured payment is never deleted.
     const payload = event.payload as { payment?: { entity?: unknown } } | undefined;
     const payment = payload?.payment?.entity as PaymentEntity | undefined;
-    if (payment?.order_id && typeof payment.order_id === "string") {
+    if (payment?.order_id && typeof payment.order_id === "string" && payment.order_id.trim()) {
       await sql`
         delete from superchats
         where razorpay_order_id = ${payment.order_id} and status = 'created'
@@ -86,7 +94,7 @@ export async function POST(req: Request) {
     // Razorpay refund.processed has refund in payload, not payment
     const payload = event.payload as { refund?: { entity?: unknown } } | undefined;
     const refund = payload?.refund?.entity as RefundEntity | undefined;
-    if (refund?.payment_id && typeof refund.payment_id === "string") {
+    if (refund?.payment_id && typeof refund.payment_id === "string" && refund.payment_id.trim()) {
       await sql`
         update superchats set status = 'refunded'
         where razorpay_payment_id = ${refund.payment_id}
@@ -99,7 +107,7 @@ export async function POST(req: Request) {
     // payment.refunded includes payment in payload
     const payload = event.payload as { payment?: { entity?: unknown } } | undefined;
     const payment = payload?.payment?.entity as PaymentEntity | undefined;
-    if (payment?.id && typeof payment.id === "string") {
+    if (payment?.id && typeof payment.id === "string" && payment.id.trim()) {
       await sql`
         update superchats set status = 'refunded'
         where razorpay_payment_id = ${payment.id}

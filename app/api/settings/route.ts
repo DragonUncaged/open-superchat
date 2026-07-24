@@ -3,6 +3,12 @@ import { sql, getProfile } from "@/lib/db";
 import { getSessionAdmin } from "@/lib/auth";
 import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
 
+function sanitizeText(s: unknown, max: number): string {
+  if (typeof s !== "string") return "";
+  // eslint-disable-next-line no-control-regex
+  return s.replace(/[\x00-\x08\x0B-\x1F\x7F]/g, "").trim().slice(0, max);
+}
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -44,10 +50,10 @@ export async function POST(req: Request) {
 
   const displayName =
     typeof body.display_name === "string" && body.display_name.trim()
-      ? body.display_name.trim().slice(0, 60)
+      ? sanitizeText(body.display_name, 60)
       : profile.display_name;
   const tagline =
-    typeof body.tagline === "string" ? body.tagline.trim().slice(0, 160) : profile.tagline;
+    typeof body.tagline === "string" ? sanitizeText(body.tagline, 160) : profile.tagline;
   const isLive = typeof body.is_live === "boolean" ? body.is_live : profile.is_live;
 
   let presets = profile.preset_amounts;

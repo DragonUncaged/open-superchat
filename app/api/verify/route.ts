@@ -56,11 +56,21 @@ export async function POST(req: Request) {
 
   // Authoritative re-check against Razorpay — never trust the client's word
   // that the payment succeeded.
-  let payment: { status?: string; order_id?: string; amount?: number };
+  let payment: { status?: unknown; order_id?: unknown; amount?: unknown };
   try {
     payment = (await getRazorpay().payments.fetch(razorpay_payment_id)) as typeof payment;
   } catch (e) {
     console.error("verify: could not fetch payment from Razorpay", e);
+    return NextResponse.json({ error: "Could not confirm payment" }, { status: 502 });
+  }
+
+  // Strict type validation of response
+  if (
+    typeof payment?.status !== "string" ||
+    typeof payment?.order_id !== "string" ||
+    typeof payment?.amount !== "number"
+  ) {
+    console.error("verify: invalid payment response structure from Razorpay");
     return NextResponse.json({ error: "Could not confirm payment" }, { status: 502 });
   }
 
