@@ -3,6 +3,7 @@ import { sql } from "@/lib/db";
 import { createSupabaseServer, supabaseConfigured } from "@/lib/supabase/server";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
 import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
+import { readJsonBody, bodyErrorResponse } from "@/lib/body";
 
 export const runtime = "nodejs";
 
@@ -19,12 +20,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Supabase auth is not configured" }, { status: 503 });
   }
 
-  let body: { email?: unknown; password?: unknown };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const parsed = await readJsonBody<{ email?: unknown; password?: unknown }>(req);
+  if (!parsed.ok) return bodyErrorResponse(parsed.reason);
+  const body = parsed.body ?? ({} as typeof parsed.body);
 
   const email = String(body.email ?? "").trim().toLowerCase();
   const password = String(body.password ?? "");

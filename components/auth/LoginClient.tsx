@@ -3,6 +3,7 @@
 import { useState, type CSSProperties } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createSupabaseBrowser } from "@/lib/supabase/client";
+import { safeNextPath } from "@/lib/nav";
 
 const inputStyle: CSSProperties = {
   width: "100%",
@@ -20,11 +21,9 @@ type Mode = "signin" | "signup" | "magic";
 export default function LoginClient() {
   const router = useRouter();
   const params = useSearchParams();
-  let next = params.get("next") ?? "/dashboard/settings";
-  // Validate next is a relative URL on the same origin to prevent open redirects
-  if (!next.startsWith("/")) {
-    next = "/dashboard/settings";
-  }
+  // Must stay on this origin — see lib/nav.ts for why startsWith("/") alone
+  // still lets "//evil.com" through.
+  const next = safeNextPath(params.get("next"));
 
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");

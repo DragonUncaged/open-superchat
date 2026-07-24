@@ -35,11 +35,14 @@ const CSP = [
   "worker-src 'self' blob:",
 ].join("; ");
 
+// Request body size is capped in lib/body.ts, not here. This file used to carry
+// `serverRuntimeConfig: { maxDynamic: 256000 }` as "the" body limit; it was a
+// no-op — `serverRuntimeConfig` is a legacy Pages-Router bag that only reaches
+// code through `getConfig()` from `next/config` (never imported), `maxDynamic`
+// is not a Next.js option, and Next 15 warns the whole mechanism is removed in
+// 16. App Router route handlers have no default body limit, so the cap has to
+// be enforced while reading the stream.
 const nextConfig: NextConfig = {
-  // Security: limit request body size to prevent memory exhaustion
-  serverRuntimeConfig: {
-    maxDynamic: 256000, // 256 KB for dynamic routes (JSON payloads)
-  },
   headers: async () => {
     return [
       {

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getSessionAdmin } from "@/lib/auth";
 import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
+import { readJsonBody, bodyErrorResponse } from "@/lib/body";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,12 +36,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "View-only access — ask an admin" }, { status: 403 });
   }
 
-  let body: { email?: unknown; role?: unknown };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const parsed = await readJsonBody<{ email?: unknown; role?: unknown }>(req);
+  if (!parsed.ok) return bodyErrorResponse(parsed.reason);
+  const body = parsed.body ?? ({} as typeof parsed.body);
   const email = String(body.email ?? "").trim().toLowerCase();
   const role = ROLES.includes(body.role as (typeof ROLES)[number])
     ? (body.role as (typeof ROLES)[number])
@@ -84,12 +82,9 @@ export async function DELETE(req: Request) {
     return NextResponse.json({ error: "View-only access — ask an admin" }, { status: 403 });
   }
 
-  let body: { email?: unknown };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const parsed = await readJsonBody<{ email?: unknown }>(req);
+  if (!parsed.ok) return bodyErrorResponse(parsed.reason);
+  const body = parsed.body ?? ({} as typeof parsed.body);
   const email = String(body.email ?? "").trim().toLowerCase();
 
   const admins = await list();

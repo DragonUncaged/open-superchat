@@ -52,6 +52,19 @@ match the design 1:1) · `postgres` (postgres.js) for server-side DB access · `
 - **Rate limiting**: keyed on `X-Forwarded-For`, which clients control. `TRUST_PROXY=false`
   disables that (everyone shares one bucket) for deployments with no reverse proxy in front.
   The bucket Map is capped at 20k keys with a shared overflow bucket beyond that.
+- **Request bodies**: App Router route handlers have **no** default size limit (Pages API
+  routes did: 1 MB via `bodyParser.sizeLimit`). `req.json()`/`req.text()` buffer whatever
+  arrives before any of our code runs, so every handler must read through
+  `lib/body.ts` (`readJsonBody` 64 KB, `readTextBody` 256 KB for the webhook), which aborts
+  the stream at the cap and returns 413. `next.config.ts` used to claim this with
+  `serverRuntimeConfig: { maxDynamic }` — a total no-op (`serverRuntimeConfig` only reaches
+  code via `getConfig()` from `next/config`, `maxDynamic` isn't an option, and Next 16 drops
+  the mechanism). Measured before the fix: 6×60 MB posts to the unauthenticated webhook grew
+  RSS by ~557 MB.
+- **Post-login redirect**: `?next=` goes through `lib/nav.ts safeNextPath()` in *both*
+  `LoginClient` and `/auth/callback`. `startsWith("/")` is not sufficient — `//evil.com`
+  and `/\evil.com` pass it and resolve to another origin, and Next's router hard-navigates
+  when `new URL(href, location.href).origin` differs.
 - **Tip page states**: `?debug=1` shows the Default/Processing/Success/Failed preview chips.
 - Port 3000 is often taken by another project; `npm run dev` lands on 3001.
 

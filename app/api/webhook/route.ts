@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { sql, getProfile } from "@/lib/db";
 import { verifyWebhookSignature } from "@/lib/razorpay";
 import { gatedStatus } from "@/lib/moderation";
+import { readTextBody, MAX_WEBHOOK_BYTES, bodyErrorResponse } from "@/lib/body";
 
 export const runtime = "nodejs";
 
@@ -20,7 +21,11 @@ type RefundEntity = {
 // Authoritative path (technical-design.md §5): Razorpay calls this even if the
 // viewer's browser closed. Idempotent on razorpay_payment_id / status.
 export async function POST(req: Request) {
-  const rawBody = await req.text(); // raw body — hash exactly what was sent
+  // Capped read: this endpoint is unauthenticated until the signature check
+  // below, so an uncapped req.text() lets anyone buffer arbitrary memory here.
+  const body = await readTextBody(req, MAX_WEBHOOK_BYTES);
+  if (!body.ok) return bodyErrorResponse(body.reason);
+  const rawBody = body.text; // raw body — hash exactly what was sent
   const signature = req.headers.get("x-razorpay-signature");
 
   if (!process.env.RAZORPAY_WEBHOOK_SECRET) {

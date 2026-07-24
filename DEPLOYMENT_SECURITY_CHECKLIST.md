@@ -132,6 +132,12 @@
       Content-Security-Policy violations, then open Razorpay Checkout once. A CSP
       that blocks Next.js's inline hydration scripts leaves a page that renders
       but does nothing.
+- [ ] Confirm oversized request bodies are rejected, not buffered:
+      `head -c 1000000 /dev/zero | curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+      https://your-host/api/webhook --data-binary @-` must print `413`. App Router
+      route handlers have no built-in body limit; the cap lives in `lib/body.ts`,
+      and anything that reads `req.json()`/`req.text()` directly reopens an
+      unauthenticated memory-exhaustion path.
 - [ ] WAF configured (Vercel Edge Middleware or equivalent)
 - [ ] Backup strategy implemented:
   - [ ] Daily automated backups of Supabase database

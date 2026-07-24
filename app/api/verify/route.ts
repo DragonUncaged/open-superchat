@@ -4,6 +4,7 @@ import { verifyCheckoutSignature, getRazorpay } from "@/lib/razorpay";
 import { gatedStatus } from "@/lib/moderation";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
 import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
+import { readJsonBody, bodyErrorResponse } from "@/lib/body";
 
 export const runtime = "nodejs";
 
@@ -25,19 +26,25 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
-  let body: {
+  const parsed = await readJsonBody<{
     razorpay_order_id?: string;
     razorpay_payment_id?: string;
     razorpay_signature?: string;
-  };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  }>(req);
+  if (!parsed.ok) return bodyErrorResponse(parsed.reason);
+  const body = parsed.body ?? ({} as typeof parsed.body);
 
   const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = body;
-  if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+  // Must be strings, not just truthy: Buffer.from() on a number throws, which
+  // would turn a malformed callback into a 500 inside the signature check.
+  if (
+    typeof razorpay_order_id !== "string" ||
+    typeof razorpay_payment_id !== "string" ||
+    typeof razorpay_signature !== "string" ||
+    !razorpay_order_id ||
+    !razorpay_payment_id ||
+    !razorpay_signature
+  ) {
     return NextResponse.json({ error: "Missing payment fields" }, { status: 400 });
   }
 

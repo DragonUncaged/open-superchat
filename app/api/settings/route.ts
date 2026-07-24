@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { sql, getProfile } from "@/lib/db";
 import { getSessionAdmin } from "@/lib/auth";
 import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
+import { readJsonBody, bodyErrorResponse } from "@/lib/body";
 
 function sanitizeText(s: unknown, max: number): string {
   if (typeof s !== "string") return "";
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
   if (me.role !== "admin") {
     return NextResponse.json({ error: "View-only access — ask an admin" }, { status: 403 });
   }
-  let body: {
+  const parsed = await readJsonBody<{
     display_name?: unknown;
     tagline?: unknown;
     is_live?: unknown;
@@ -40,12 +41,9 @@ export async function POST(req: Request) {
     retention_mode?: unknown;
     retention_count?: unknown;
     retention_days?: unknown;
-  };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  }>(req);
+  if (!parsed.ok) return bodyErrorResponse(parsed.reason);
+  const body = parsed.body ?? ({} as typeof parsed.body);
 
   const profile = await getProfile();
   if (!profile) return NextResponse.json({ error: "No profile" }, { status: 404 });

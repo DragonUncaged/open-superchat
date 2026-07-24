@@ -6,6 +6,7 @@ import { tierForAmount, clampMessage, MAX_AMOUNT, DEFAULT_TIERS } from "@/lib/ti
 import { rateLimit, clientIp } from "@/lib/ratelimit";
 import { applyRetention } from "@/lib/retention";
 import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
+import { readJsonBody, bodyErrorResponse } from "@/lib/body";
 
 export const runtime = "nodejs";
 
@@ -28,12 +29,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Razorpay is not configured" }, { status: 503 });
   }
 
-  let body: { amount?: unknown; message?: unknown; name?: unknown; anonymous?: unknown };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const parsed = await readJsonBody<{
+    amount?: unknown;
+    message?: unknown;
+    name?: unknown;
+    anonymous?: unknown;
+  }>(req);
+  if (!parsed.ok) return bodyErrorResponse(parsed.reason);
+  const body = parsed.body ?? ({} as typeof parsed.body);
 
   const profile = await getProfile();
   if (!profile) {
