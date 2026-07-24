@@ -35,6 +35,8 @@ export async function POST(req: Request) {
     is_live?: unknown;
     preset_amounts?: unknown;
     min_amount?: unknown;
+    moderation_mode?: unknown;
+    hold_below_amount?: unknown;
     retention_mode?: unknown;
     retention_count?: unknown;
     retention_days?: unknown;
@@ -73,6 +75,16 @@ export async function POST(req: Request) {
       ? (body.min_amount as number)
       : profile.min_amount;
 
+  const moderationMode = ["auto", "approve", "hold_below"].includes(body.moderation_mode as string)
+    ? (body.moderation_mode as string)
+    : profile.moderation_mode;
+  const holdBelowAmount =
+    Number.isInteger(body.hold_below_amount) &&
+    (body.hold_below_amount as number) >= 1 &&
+    (body.hold_below_amount as number) <= 500000
+      ? (body.hold_below_amount as number)
+      : profile.hold_below_amount;
+
   const retentionMode = ["unlimited", "count", "days"].includes(body.retention_mode as string)
     ? (body.retention_mode as string)
     : profile.retention_mode;
@@ -96,6 +108,8 @@ export async function POST(req: Request) {
         is_live = ${isLive ?? false},
         preset_amounts = ${presets},
         min_amount = ${minAmount},
+        moderation_mode = ${moderationMode},
+        hold_below_amount = ${holdBelowAmount},
         retention_mode = ${retentionMode},
         retention_count = ${retentionCount},
         retention_days = ${retentionDays}
