@@ -61,7 +61,9 @@ export async function POST(req: Request) {
   }
 
   const minAmount =
-    Number.isInteger(body.min_amount) && (body.min_amount as number) >= 1
+    Number.isInteger(body.min_amount) &&
+    (body.min_amount as number) >= 1 &&
+    (body.min_amount as number) <= 500000
       ? (body.min_amount as number)
       : profile.min_amount;
 

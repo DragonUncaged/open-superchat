@@ -25,15 +25,20 @@ export async function applyRetention(profileId: string): Promise<void> {
 
   if (p.retention_mode === "count") {
     // Keep the newest N rows; delete everything older beyond that window.
-    await sql`
-      delete from superchats
+    // Uses ORDER BY LIMIT OFFSET instead of NOT IN for better performance on large datasets
+    // to avoid timeouts that can occur with subquery-based deletion.
+    const cutoff = await sql<{ created_at: string | null }[]>`
+      select created_at from superchats
       where profile_id = ${profileId}
-        and id not in (
-          select id from superchats
-          where profile_id = ${profileId}
-          order by created_at desc
-          limit ${p.retention_count}
-        )
+      order by created_at desc
+      limit 1 offset ${p.retention_count}
     `;
+    if (cutoff.length && cutoff[0].created_at) {
+      await sql`
+        delete from superchats
+        where profile_id = ${profileId}
+          and created_at < ${cutoff[0].created_at}
+      `;
+    }
   }
 }
