@@ -65,6 +65,13 @@ match the design 1:1) · `postgres` (postgres.js) for server-side DB access · `
   `LoginClient` and `/auth/callback`. `startsWith("/")` is not sufficient — `//evil.com`
   and `/\evil.com` pass it and resolve to another origin, and Next's router hard-navigates
   when `new URL(href, location.href).origin` differs.
+- **Vercel deploys and commit author**: the repo is private on a Hobby team, so Vercel only
+  deploys commits whose author email belongs to the team owner's GitHub account. A clone with no
+  `git config user.email` commits as `user@host.local`, and the push shows up as "Deployment was
+  blocked" with no build log while the old version stays live. Set the GitHub no-reply address
+  before committing, and check the deployment state after a push.
+- **Critical CSS**: `app/layout.tsx` inlines the base rules (box-sizing, body colours, the
+  desktop/mobile split) so pages survive `globals.css` not loading. Change both together.
 - **Tip page states**: `?debug=1` shows the Default/Processing/Success/Failed preview chips.
 - Port 3000 is often taken by another project; `npm run dev` lands on 3001.
 
