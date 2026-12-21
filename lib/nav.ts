@@ -9,7 +9,7 @@
 // redirect, which is exactly the phishing primitive you don't want on the page
 // where the creator types their password.
 
-export const DEFAULT_NEXT = "/dashboard/settings";
+export const DEFAULT_NEXT = "/dashboard";
 
 export function safeNextPath(
   value: string | null | undefined,

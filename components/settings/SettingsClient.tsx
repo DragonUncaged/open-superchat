@@ -1,14 +1,17 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
-import { useRouter } from "next/navigation";
-import { createSupabaseBrowser } from "@/lib/supabase/client";
+import DashboardHeader from "@/components/dashboard/DashboardHeader";
+import { formatINR } from "@/lib/tiers";
 
 type Admin = { email: string; role: string; created_at: string | null };
 type Me = { email: string; role: "admin" | "viewer" };
 type RetentionMode = "unlimited" | "count" | "days";
+type ModerationMode = "auto" | "approve" | "hold_below";
 type Profile = {
   display_name: string;
+  moderation_mode: ModerationMode;
+  hold_below_amount: number | null;
   tagline: string | null;
   is_live: boolean | null;
   retention_mode: RetentionMode;
@@ -106,7 +109,6 @@ function RoleChip({ role }: { role: string }) {
 }
 
 export default function SettingsClient() {
-  const router = useRouter();
 
   const [me, setMe] = useState<Me | null>(null);
   const [admins, setAdmins] = useState<Admin[]>([]);
@@ -124,6 +126,10 @@ export default function SettingsClient() {
   const [retentionDays, setRetentionDays] = useState(7);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [retState, setRetState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [modMode, setModMode] = useState<ModerationMode>("auto");
+  const [holdBelow, setHoldBelow] = useState(100);
+  const [modState, setModState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [modError, setModError] = useState("");
 
   const [health, setHealth] = useState<Health | null>(null);
 
@@ -159,16 +165,12 @@ export default function SettingsClient() {
           setRetentionMode(d.profile.retention_mode ?? "unlimited");
           setRetentionCount(d.profile.retention_count ?? 2000);
           setRetentionDays(d.profile.retention_days ?? 7);
+          setModMode(d.profile.moderation_mode ?? "auto");
+          if (d.profile.hold_below_amount) setHoldBelow(d.profile.hold_below_amount);
         }
       })
       .catch(() => setHealth({ db: false }));
   }, []);
-
-  async function signOut() {
-    await createSupabaseBrowser().auth.signOut();
-    router.push("/login");
-    router.refresh();
-  }
 
   async function addAdmin() {
     const email = newEmail.trim().toLowerCase();
@@ -227,6 +229,25 @@ export default function SettingsClient() {
     }
   }
 
+  async function saveModeration() {
+    setModState("saving");
+    setModError("");
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ moderation_mode: modMode, hold_below_amount: holdBelow }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "Could not save");
+      setModState("saved");
+      setTimeout(() => setModState("idle"), 1800);
+    } catch (e) {
+      setModError(e instanceof Error ? e.message : "Could not save");
+      setModState("error");
+    }
+  }
+
   async function saveRetention() {
     setRetState("saving");
     try {
@@ -250,60 +271,7 @@ export default function SettingsClient() {
   return (
     <div style={{ minHeight: "100dvh", background: "#0B0D12", padding: "0 16px 60px" }}>
       <div style={{ maxWidth: 760, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
-        {/* header */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "26px 0 4px",
-            flexWrap: "wrap",
-            gap: 10,
-          }}
-        >
-          <div>
-            <div style={{ font: "700 12px/1 'JetBrains Mono'", letterSpacing: ".14em", color: "#7C5CFF", textTransform: "uppercase" }}>
-              OpenSuperChat
-            </div>
-            <h1 style={{ font: "700 26px/1.2 'Space Grotesk'", letterSpacing: "-0.01em", margin: "8px 0 0" }}>Settings</h1>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            {me && (
-              <span style={{ font: "500 11.5px/1 'JetBrains Mono'", color: "#545C6B" }}>
-                {me.email} · {me.role}
-              </span>
-            )}
-            <a
-              href="/tip"
-              target="_blank"
-              style={{
-                font: "600 12.5px/1 'Space Grotesk'",
-                color: "#9AA3B2",
-                textDecoration: "none",
-                border: "1px solid #262B36",
-                borderRadius: 10,
-                padding: "10px 14px",
-                background: "#14171F",
-              }}
-            >
-              Open tip page ↗
-            </a>
-            <button
-              onClick={signOut}
-              style={{
-                cursor: "pointer",
-                font: "600 12.5px/1 'Space Grotesk'",
-                color: "#9AA3B2",
-                border: "1px solid #262B36",
-                borderRadius: 10,
-                padding: "10px 14px",
-                background: "transparent",
-              }}
-            >
-              Sign out
-            </button>
-          </div>
-        </div>
+        <DashboardHeader active="settings" title="Settings" me={me} />
 
         {/* Profile */}
         <section style={card}>
@@ -537,6 +505,105 @@ export default function SettingsClient() {
             Enforced at three layers: login middleware, the server-side dashboard gate, and Postgres RLS on
             every table. Someone who isn&apos;t listed here sees an &quot;access denied&quot; screen even if
             they somehow authenticate.
+          </div>
+        </section>
+
+        {/* Moderation — what reaches the overlay without you */}
+        <section style={card}>
+          <div>
+            <div style={sectionTitle}>Moderation</div>
+            <div style={sectionSub}>
+              What happens when a payment lands. Held Super Chats wait in Live feed until you approve
+              them; nothing is ever refunded automatically.
+            </div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {(
+              [
+                ["auto", "Auto-show", "Every paid Super Chat goes straight to the overlay"],
+                ["approve", "Approve first", "Everything waits for you in Live feed"],
+                ["hold_below", "Hold small ones", "Below the amount waits for you; at or above it shows at once"],
+              ] as [ModerationMode, string, string][]
+            ).map(([mode, title, desc]) => {
+              const sel = modMode === mode;
+              return (
+                <button
+                  key={mode}
+                  onClick={() => isAdmin && setModMode(mode)}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                    textAlign: "left",
+                    cursor: isAdmin ? "pointer" : "not-allowed",
+                    background: sel ? "rgba(124,92,255,.08)" : "#1C2029",
+                    border: `1px solid ${sel ? "rgba(124,92,255,.5)" : "#262B36"}`,
+                    borderRadius: 12,
+                    padding: "11px 13px",
+                    opacity: isAdmin ? 1 : 0.6,
+                    transition: "all .15s ease",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 16,
+                      height: 16,
+                      borderRadius: "50%",
+                      border: `2px solid ${sel ? "#7C5CFF" : "#3A414D"}`,
+                      background: sel ? "#7C5CFF" : "transparent",
+                      flex: "none",
+                      boxShadow: sel ? "inset 0 0 0 2px #1C2029" : "none",
+                    }}
+                  />
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: "block", font: "600 13px/1.3 'Space Grotesk'", color: "#F2F4F8" }}>{title}</span>
+                    <span style={{ display: "block", font: "400 11.5px/1.4 'Space Grotesk'", color: "#6B7385" }}>{desc}</span>
+                  </span>
+                  {mode === "hold_below" && (
+                    <span style={{ display: "flex", alignItems: "center", gap: 6, flex: "none" }}>
+                      <span style={{ font: "700 13px/1 'JetBrains Mono'", color: "#6B7385" }}>₹</span>
+                      <input
+                        type="number"
+                        value={holdBelow}
+                        min={1}
+                        max={500000}
+                        disabled={!isAdmin}
+                        aria-label="Hold Super Chats below this amount"
+                        onClick={(e) => e.stopPropagation()}
+                        onInput={(e) => setHoldBelow(Number((e.target as HTMLInputElement).value))}
+                        style={{ ...inputStyle, width: 100, textAlign: "right", font: "600 13px/1 'JetBrains Mono'" }}
+                      />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <span style={{ font: "500 12px/1.4 'Space Grotesk'", color: modError ? "#FF7B7B" : "#545C6B" }}>
+              {modError ||
+                (modMode === "hold_below"
+                  ? `₹${formatINR(holdBelow || 0)} and up shows immediately`
+                  : "")}
+            </span>
+            <button
+              onClick={saveModeration}
+              disabled={modState === "saving" || !isAdmin || !profile}
+              style={{
+                cursor: isAdmin ? "pointer" : "not-allowed",
+                border: "none",
+                borderRadius: 12,
+                padding: "12px 22px",
+                font: "700 13px/1 'Space Grotesk'",
+                background: modState === "saved" ? "#00C853" : "#7C5CFF",
+                color: "#fff",
+                boxShadow: "0 0 24px rgba(124,92,255,.35)",
+                transition: "all .2s ease",
+                opacity: modState === "saving" || !isAdmin ? 0.6 : 1,
+              }}
+            >
+              {modState === "saving" ? "Saving…" : modState === "saved" ? "Saved ✓" : modState === "error" ? "Retry save" : "Save moderation"}
+            </button>
           </div>
         </section>
 

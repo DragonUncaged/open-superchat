@@ -29,7 +29,10 @@
 
 ### Database
 - [ ] Database created and **all** migrations applied, in order, through
-      `0006_drop_seeded_admin.sql`
+      `0007_overlay.sql` (without 0007 tipping still works, but the overlay, feed and
+      moderation answer 503 naming the missing migration)
+- [ ] `OVERLAY_TOKEN` is a fresh `openssl rand -hex 24` value, not shared with any other
+      deployment. Anyone holding the overlay URL can watch alerts and release queued ones
 - [ ] **`select email, role from admins;` lists only people you recognise.** Migrations
       before this release seeded a hard-coded address into the allowlist, which is a
       standing backdoor: the allowlist is what sign-up, the dashboard gate and every RLS

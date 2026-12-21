@@ -230,6 +230,8 @@ export function clampMessage(message: string, tier: Tier): string {
 
 > Simpler fallback: Postgres Changes on `superchats where status='approved'` + a restrictive token-gated RLS policy. Broadcast is cleaner — prefer it.
 
+> **As built (Dec 2026): a pull queue, not Broadcast.** `status='approved'` *is* the queue; the overlay polls `POST /api/overlay/poll` (token in the `X-Overlay-Token` header) every ~2s, and the poll moves the oldest approved row to `shown` (`FOR UPDATE SKIP LOCKED`) and returns everything released in the last 30s, so every open overlay shows every alert. Reasons: Broadcast is fire-and-forget, so an alert landing while OBS reloads or reconnects is lost although the viewer paid; and `/api/verify`, not the webhook, approves most payments, so a webhook-side broadcast would miss them. Realtime can be added later as a "poll now" nudge with the queue staying the source of truth. Test alerts live in `overlay_test_alerts`, never in `superchats`. See `lib/overlay.ts` and CLAUDE.md.
+
 ---
 
 ## 8. Earnings / analytics (the dashboard back-end)

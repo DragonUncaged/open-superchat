@@ -114,18 +114,50 @@ Stale `created` superchats swept after 24h inside /api/orders.
   window; captures that arrive after it are logged by the webhook, not recovered.
 - **Verify usually wins the race.** The browser calls `/api/verify` the moment Checkout returns,
   so in `auto` mode it's verify, not the webhook, that moves the row to `approved`. The webhook
-  therefore records `razorpay_fee` in a second update when its transition matched nothing, and
-  the milestone-6 broadcast must fire from whichever path advanced the row, not only the webhook.
+  therefore records `razorpay_fee` in a second update when its transition matched nothing. (The
+  overlay needs no hook on either path: an `approved` row is already queued.)
 - Tip page: once Checkout's success `handler` fires the money is taken, so a verify failure
   shows the "unconfirmed" screen (payment ID, "don't pay again"), never "Payment failed — no
   money was deducted".
 - `tier_name`/`tier_color` are denormalized snapshots (correct even if a creator later edits a
   tier's color/threshold); `razorpay_fee` (paise, webhook-only) powers real net-after-fee;
-  `shown_at` is reserved for the overlay milestone (stamp when an alert actually displays).
+  `shown_at` = when the overlay queue released it (see "Overlay" below).
+
+## Overlay + live feed + moderation (done 2026-12-21)
+
+- **Queue, not Broadcast** (deliberate departure from technical-design §7, recorded there).
+  `superchats.status='approved'` is the overlay queue. `POST /api/overlay/poll` releases the
+  oldest approved row → `shown` (stamps `shown_at`, `FOR UPDATE SKIP LOCKED`) and returns
+  everything shown in the last 30s, so N overlays all show every alert. The overlay asks for
+  one more only when nothing is waiting (`wantFromServer`), so a reload loses at most one
+  released alert (and Replay brings it back). Preview overlays (dashboard) poll with want=0.
+- **Take-downs**: hide / skip / refund of something shown in the last 15 min comes back in
+  `revoked`; overlays drop it from screen or queue. `dismissed_at` (0007) = off screen but kept
+  in history; `skip` from `approved` = `shown` + `dismissed_at`, `shown_at` null ("Skipped").
+- **Alert length ≠ pin_seconds.** Tier pins (15s → 1h → "until dismissed") are YouTube
+  ticker-pin times; one-at-a-time alerts that long would block the queue for an hour.
+  `alertSeconds()` keeps the ladder's order on a 6–20s log scale (0 → 24s) and shortens when 3+
+  are waiting. Ticker/wall modes are where the real pin durations belong.
+- **First poll after a (re)load** only takes alerts < 4s old (OBS reloads sources on scene
+  switch by default); `ageMs` comes from the DB clock, not the browser's.
+- **Test alerts** live in `overlay_test_alerts` (deleted after 1h), never in `superchats`, so
+  earnings/history/retention never need an `is_test` filter.
+- **Token**: `OVERLAY_TOKEN` < 24 chars ⇒ overlay disabled (503). Compared via sha256 +
+  timingSafeEqual. Sent as a header (not query) by the overlay page; only the page URL has it.
+  `/api/overlay/url` is admin-only (holders can release alerts).
+- **Moderation** transitions live in `lib/alert.ts MODERATION_FROM`; `/api/moderate` checks
+  them inside the UPDATE (race-safe, 409 on mismatch); the feed offers buttons from the same
+  table. Refunded rows can never be moderated back on stream.
+- Missing 0007 ⇒ overlay/feed/moderate/test-alert answer 503 naming the migration; the payment
+  path doesn't touch anything 0007 adds.
+- `npm test` = `node --test lib/*.test.ts` (Node ≥ 22.18 strips types natively; tsconfig has
+  `allowImportingTsExtensions` so tests import `./x.ts`). Pure modules only — `lib/alert.ts`,
+  `lib/tiers.ts`, `lib/nav.ts` must stay import-free for that.
+- `/dashboard` → `/dashboard/feed`; post-login default is `/dashboard`.
 
 ## Next milestones (per §12 build order)
 
 5. Razorpay webhook for real (create in dashboard → tunnel → paste `RAZORPAY_WEBHOOK_SECRET`).
-6. Realtime + OBS overlay page + `/api/overlay-token` + `/api/test-alert` (needs the
-   `sb_secret_...` key pasted into SUPABASE_SERVICE_ROLE_KEY).
-7. Earnings dashboard (`/api/stats`), feed + moderation, history/CSV.
+6. Overlay ticker / wall modes (`?mode=`) using the real tier pin durations; TTS; overlay
+   settings UI (position, sound volume, min amount for a full alert).
+7. Earnings dashboard (`/api/stats`), history/CSV.

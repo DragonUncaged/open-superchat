@@ -161,6 +161,63 @@ input[type="number"] {
   }
 }
 
+/* OBS overlay alerts (components/overlay). 250–400ms, ease-out with a slight
+   overshoot; tiers ≥ ₹1,000 get the bigger entrance (design.md §5, §6). */
+@keyframes alertIn {
+  0% {
+    transform: translateY(-36px) scale(0.94);
+    opacity: 0;
+  }
+  70% {
+    transform: translateY(4px) scale(1.01);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+@keyframes alertInBig {
+  0% {
+    transform: translateY(-60px) scale(0.82);
+    opacity: 0;
+  }
+  60% {
+    transform: translateY(6px) scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+@keyframes alertOut {
+  to {
+    transform: translateY(-24px) scale(0.96);
+    opacity: 0;
+  }
+}
+@keyframes alertSpark {
+  0% {
+    transform: translate(0, 0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--dx), var(--dy)) scale(0.2);
+    opacity: 0;
+  }
+}
+@keyframes feedIn {
+  from {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

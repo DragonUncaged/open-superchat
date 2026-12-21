@@ -113,13 +113,8 @@ export async function POST(req: Request) {
       `;
     }
 
-    if (advanced.length && status === "approved") {
-      // TODO(milestone 6): Supabase Realtime Broadcast to overlay:{profile_id}
-      // once SUPABASE_SERVICE_ROLE_KEY is configured. NOTE: /api/verify usually
-      // performs the first transition into 'approved', in which case this
-      // branch never runs. The broadcast must fire from whichever path
-      // advanced the row, not only from here.
-    }
+    // Nothing to push to the overlay: an 'approved' row IS the overlay queue
+    // (lib/overlay.ts), whichever of this webhook or /api/verify set it.
     return NextResponse.json({ ok: true });
   }
 

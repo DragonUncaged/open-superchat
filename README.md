@@ -36,11 +36,19 @@ Built with **Next.js (App Router) + TypeScript**, **Supabase** (Postgres + Auth 
 - **Login & access control** — allowlist-only (no public signup), email/password + magic link,
   **admin vs view-only roles**, access-denied screen, enforced at three layers (middleware →
   server-side dashboard gate → Postgres RLS).
-- **Settings** (`/dashboard/settings`) — profile (name, tagline, LIVE badge), **dashboard access
-  manager** (add/remove members, choose role, last-admin lockout protection), connection status.
+- **OBS overlay** (`/overlay?token=…`) — transparent 1920×1080 Browser Source. Alerts play one
+  at a time in the tier colour, longer for bigger tiers, with a chime and a bigger entrance from
+  ₹1,000. Backed by a queue in Postgres, so an alert paid while OBS is closed or reconnecting
+  still plays when it comes back.
+- **Live feed + moderation** (`/dashboard/feed`) — incoming Super Chats, a "held for approval"
+  section, Approve / Skip / Hide / Replay (hiding an alert takes it off stream within ~2s),
+  copy-overlay-URL, **fire a test Super Chat** and a live preview of the overlay.
+- **Settings** (`/dashboard/settings`) — profile (name, tagline, LIVE badge), **moderation mode**
+  (auto-show / approve first / hold below ₹X), **dashboard access manager** (add/remove members,
+  choose role, last-admin lockout protection), data retention, connection status.
 
-Not built yet (next milestones): OBS overlay + Realtime broadcast, earnings dashboard,
-moderation feed, history/CSV export, setup wizard.
+Not built yet (next milestones): earnings dashboard, history/CSV export, setup wizard, overlay
+ticker/wall modes.
 
 ## The tier ladder
 
@@ -82,7 +90,7 @@ Fill `.env.local`:
 | `SUPABASE_SERVICE_ROLE_KEY` | same page → **secret** key (needed for the overlay milestone) |
 | `NEXT_PUBLIC_RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | Razorpay → Account & Settings → API Keys |
 | `RAZORPAY_WEBHOOK_SECRET` | set when you create the webhook (step 5) |
-| `OVERLAY_TOKEN` | any long random string (`openssl rand -hex 24`) |
+| `OVERLAY_TOKEN` | `openssl rand -hex 24` — at least 24 characters or the overlay stays off. Treat the overlay URL like a password |
 
 ### 3. Database
 
@@ -117,9 +125,14 @@ npm run dev
 ```
 
 - Tip page: `http://localhost:3000/tip`
-- Dashboard: `http://localhost:3000/dashboard/settings` → redirected to `/login` →
+- Dashboard: `http://localhost:3000/dashboard` → redirected to `/login` →
   **First time? Set a password** (only allowlisted emails can create an account).
   If Supabase's *Confirm email* is on (default), click the link it emails you, then sign in.
+- Overlay: **Live feed → Copy overlay URL**, then in OBS add a *Browser Source* with that URL at
+  1920×1080. Optional query params: `&position=top|center|bottom`, `&sound=0`, `&debug=1`
+  (shows connection problems on screen). Hit **Fire a test alert** to check it end to end.
+- Tests: `npm test` (unit tests for the tier ladder, overlay queue and redirect rules; needs
+  Node 22.18+ for built-in TypeScript support).
 
 Test payments: card `4100 2800 0000 1007` (success) · `5500 6700 0000 1002` (failure) · UPI
 `success@razorpay` / `failure@razorpay` (UPI must be enabled in Razorpay → Payment Methods).
