@@ -101,8 +101,24 @@ Stale `created` superchats swept after 24h inside /api/orders.
   `retention_days` (def 7). `lib/retention.ts applyRetention()` enforces it; called
   opportunistically in `/api/orders` alongside the 24h sweep of unpaid `created`/`failed` rows.
 - Settings page has a "Data retention" card (admin-only) with the three modes.
-- Webhook `payment.failed` now DELETEs the `created` row instead of marking `failed` — no money
-  moved, so nothing is stored. (Only ever deletes a row still at `created`; captured rows safe.)
+- Retention only counts and deletes **paid** rows (`status not in ('created','failed')`).
+  Unpaid rows belong to the 24h sweep. Counting them let 15 abandoned checkouts wipe all 10
+  paid chats under "keep last 10" (measured on a local DB), and deleting them dropped orders
+  that were still about to be paid.
+- Webhook `payment.failed` **marks** the row `failed`; it does not delete it. (It used to
+  delete it on the theory "no money moved". Wrong: Razorpay times a silent bank out as failed
+  after ~10 min, then polls for up to 3 days and captures it if the bank says yes, i.e. late
+  authorisation. The capture then hit an unknown order and the viewer's payment vanished.)
+  Both capture paths already advance a `failed` row; the 24h sweep still removes the ones that
+  stay unpaid. Open decision: the sweep window (24h) is shorter than Razorpay's 3-day polling
+  window; captures that arrive after it are logged by the webhook, not recovered.
+- **Verify usually wins the race.** The browser calls `/api/verify` the moment Checkout returns,
+  so in `auto` mode it's verify, not the webhook, that moves the row to `approved`. The webhook
+  therefore records `razorpay_fee` in a second update when its transition matched nothing, and
+  the milestone-6 broadcast must fire from whichever path advanced the row, not only the webhook.
+- Tip page: once Checkout's success `handler` fires the money is taken, so a verify failure
+  shows the "unconfirmed" screen (payment ID, "don't pay again"), never "Payment failed — no
+  money was deducted".
 - `tier_name`/`tier_color` are denormalized snapshots (correct even if a creator later edits a
   tier's color/threshold); `razorpay_fee` (paise, webhook-only) powers real net-after-fee;
   `shown_at` is reserved for the overlay milestone (stamp when an alert actually displays).

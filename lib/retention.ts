@@ -5,6 +5,13 @@ export type RetentionMode = "unlimited" | "count" | "days";
 // Enforce the creator's retention policy. Called opportunistically after a new
 // order is created (cheap, indexed on profile_id, created_at). 'unlimited'
 // skips the delete entirely.
+//
+// Only PAID Super Chats count toward, or are removed by, the policy. Unpaid
+// rows ('created' / 'failed') are the 24h sweep's job in /api/orders. Counting
+// them let abandoned checkouts (or anyone spamming /api/orders) push the
+// creator's real paid history out of a "keep last N" window, and deleting them
+// threw away orders that were still about to be paid: the webhook then drops
+// the capture as an unknown order while the viewer's money is kept.
 export async function applyRetention(profileId: string): Promise<void> {
   const [p] = await sql<
     { retention_mode: RetentionMode; retention_count: number; retention_days: number }[]
@@ -18,27 +25,27 @@ export async function applyRetention(profileId: string): Promise<void> {
     await sql`
       delete from superchats
       where profile_id = ${profileId}
+        and status not in ('created', 'failed')
         and created_at < now() - make_interval(days => ${p.retention_days})
     `;
     return;
   }
 
   if (p.retention_mode === "count") {
-    // Keep the newest N rows; delete everything older beyond that window.
-    // Uses ORDER BY LIMIT OFFSET instead of NOT IN for better performance on large datasets
-    // to avoid timeouts that can occur with subquery-based deletion.
-    const cutoff = await sql<{ created_at: string | null }[]>`
-      select created_at from superchats
-      where profile_id = ${profileId}
-      order by created_at desc
-      limit 1 offset ${p.retention_count}
-    `;
-    if (cutoff.length && cutoff[0].created_at) {
-      await sql`
-        delete from superchats
+    // Keep the newest N paid rows. One statement, so the cutoff never takes a
+    // round trip through a JS Date: that truncates Postgres' microseconds to
+    // milliseconds, and together with `offset N` naming the (N+1)th row, the
+    // old two-step version kept N+1. `id` breaks ties between equal timestamps.
+    // IN (unlike NOT IN) plans as a hash semi-join.
+    await sql`
+      delete from superchats
+      where id in (
+        select id from superchats
         where profile_id = ${profileId}
-          and created_at < ${cutoff[0].created_at}
-      `;
-    }
+          and status not in ('created', 'failed')
+        order by created_at desc, id desc
+        offset ${p.retention_count}
+      )
+    `;
   }
 }

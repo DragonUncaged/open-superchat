@@ -538,8 +538,9 @@ export default function SettingsClient() {
           <div>
             <div style={sectionTitle}>Data retention</div>
             <div style={sectionSub}>
-              How much Super Chat history to keep. Failed and abandoned (unpaid) payments are never
-              kept regardless of this setting. Cleanup runs automatically as new tips arrive.
+              How much paid Super Chat history to keep. Failed and abandoned (unpaid) payments
+              don&apos;t count toward it and are removed within 24 hours regardless. Cleanup runs
+              automatically as new tips arrive.
             </div>
           </div>
 

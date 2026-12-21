@@ -31,7 +31,10 @@ export type TipProfile = {
   isLive: boolean;
 };
 
-type Status = "idle" | "processing" | "success" | "failed";
+// "unconfirmed": Razorpay took the money (Checkout's success handler fired) but
+// /api/verify couldn't confirm it. Never shown as "failed": that screen tells
+// the viewer nothing was deducted and invites them to pay a second time.
+type Status = "idle" | "processing" | "success" | "failed" | "unconfirmed";
 
 function rgba(hex: string, a: number): string {
   const x = hex.replace("#", "");
@@ -82,6 +85,9 @@ export default function TipPage({
   const [name, setName] = useState("");
   const [anonymous, setAnonymous] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
+  const [confirming, setConfirming] = useState(false); // Checkout done, /api/verify in flight
+  const [held, setHeld] = useState(false); // paid, waiting for the creator's approval
+  const [paymentRef, setPaymentRef] = useState("");
   const [debug, setDebug] = useState(false);
   const completedRef = useRef(false);
 
@@ -157,6 +163,9 @@ export default function TipPage({
   async function pay() {
     if (d.payDisabled || status === "processing") return;
     completedRef.current = false;
+    setConfirming(false);
+    setHeld(false);
+    setPaymentRef("");
     setStatus("processing");
     try {
       const res = await fetch("/api/orders", {
@@ -181,8 +190,13 @@ export default function TipPage({
         description: `${data.tierName} Super Chat`,
         prefill: anonymous || !name.trim() ? {} : { name: name.trim() },
         theme: { color: d.tc },
+        // Checkout only calls this once Razorpay has the money. From here on a
+        // failure means "couldn't confirm yet", never "payment failed".
         handler: (resp: unknown) => {
           completedRef.current = true;
+          const pid = (resp as { razorpay_payment_id?: unknown } | null)?.razorpay_payment_id;
+          setPaymentRef(typeof pid === "string" ? pid : "");
+          setConfirming(true);
           void (async () => {
             try {
               const v = await fetch("/api/verify", {
@@ -190,9 +204,15 @@ export default function TipPage({
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(resp),
               });
-              setStatus(v.ok ? "success" : "failed");
+              const body = (await v.json().catch(() => ({}))) as { status?: unknown };
+              if (v.ok) {
+                setHeld(body.status === "paid");
+                setStatus("success");
+              } else {
+                setStatus("unconfirmed");
+              }
             } catch {
-              setStatus("failed");
+              setStatus("unconfirmed");
             }
           })();
         },
@@ -231,6 +251,7 @@ export default function TipPage({
     { label: "Processing", s: "processing" },
     { label: "Success", s: "success" },
     { label: "Failed", s: "failed" },
+    { label: "Unconfirmed", s: "unconfirmed" },
   ];
 
   // ── shared building blocks ────────────────────────────────────────────────
@@ -873,9 +894,13 @@ export default function TipPage({
             }}
           />
           <div>
-            <div style={{ font: "700 18px/1.3 'Space Grotesk'", marginBottom: 6 }}>Redirecting to Razorpay…</div>
+            <div style={{ font: "700 18px/1.3 'Space Grotesk'", marginBottom: 6 }}>
+              {confirming ? "Confirming your payment…" : "Redirecting to Razorpay…"}
+            </div>
             <div style={{ font: "400 13px/1.5 'JetBrains Mono'", color: "#9AA3B2" }}>
-              Creating a secure ₹{formatINR(amount)} order
+              {confirming
+                ? "Checking with Razorpay. Keep this page open."
+                : `Creating a secure ₹${formatINR(amount)} order`}
             </div>
           </div>
         </div>
@@ -937,7 +962,9 @@ export default function TipPage({
           <div style={{ position: "relative", zIndex: 1 }}>
             <div style={{ font: "700 20px/1.3 'Space Grotesk'", marginBottom: 5 }}>Payment received 🎉</div>
             <div style={{ font: "400 13px/1.5 'Space Grotesk'", color: "#9AA3B2", maxWidth: 300 }}>
-              Your message is flying to the stream — it appears on {profile.displayName}&apos;s overlay in a few seconds.
+              {held
+                ? `Your message is waiting for ${profile.displayName} to approve it before it goes on stream.`
+                : `Your message is flying to the stream — it appears on ${profile.displayName}'s overlay in a few seconds.`}
             </div>
           </div>
           <div
@@ -1075,6 +1102,83 @@ export default function TipPage({
               Change amount
             </button>
           </div>
+        </div>
+      )}
+
+      {status === "unconfirmed" && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "rgba(11,13,18,.96)",
+            backdropFilter: "blur(6px)",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 14,
+            padding: 32,
+            textAlign: "center",
+            zIndex: 10,
+          }}
+        >
+          <div
+            style={{
+              width: 62,
+              height: 62,
+              borderRadius: "50%",
+              background: "rgba(255,196,0,.1)",
+              border: "2px solid #FFC400",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              font: "700 28px/1 'Space Grotesk'",
+              color: "#FFC400",
+            }}
+          >
+            !
+          </div>
+          <div>
+            <div style={{ font: "700 20px/1.3 'Space Grotesk'", marginBottom: 5 }}>Payment received, still confirming</div>
+            <div style={{ font: "400 13px/1.5 'Space Grotesk'", color: "#9AA3B2", maxWidth: 320 }}>
+              Razorpay has your payment, but we couldn&apos;t confirm it with the stream yet.{" "}
+              <span style={{ color: "#F2F4F8" }}>Please don&apos;t pay again.</span> If your message doesn&apos;t show up,
+              send this payment ID to {profile.displayName}:
+            </div>
+          </div>
+          <div
+            style={{
+              font: "600 13px/1 'JetBrains Mono'",
+              color: "#F2F4F8",
+              background: "#1C2029",
+              border: "1px solid #262B36",
+              borderRadius: 10,
+              padding: "11px 14px",
+              userSelect: "all",
+              maxWidth: "100%",
+              overflowWrap: "anywhere",
+            }}
+          >
+            {paymentRef || "Check your Razorpay receipt email"}
+          </div>
+          <button
+            onClick={() => {
+              setStatus("idle");
+              setMessage("");
+            }}
+            style={{
+              marginTop: 4,
+              cursor: "pointer",
+              borderRadius: 12,
+              padding: "13px 24px",
+              font: "600 14px/1 'Space Grotesk'",
+              background: "transparent",
+              border: "1px solid #2A303C",
+              color: "#9AA3B2",
+            }}
+          >
+            Done
+          </button>
         </div>
       )}
     </div>
