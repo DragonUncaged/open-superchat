@@ -18,13 +18,16 @@ Built with **Next.js (App Router) + TypeScript**, **Supabase** (Postgres + Auth 
 
 | Desktop | Mobile (Red tier) |
 |---------|-------------------|
-| ![Tip page, desktop](docs/screenshots/tip-desktop.png) | ![Tip page, mobile](docs/screenshots/tip-mobile.png) |
+| ![Tip page, desktop](docs/screenshots/tip-desktop.png) | ![Tip page on a phone, Red tier](docs/screenshots/tip-mobile.png) |
 
 ### Allowlisted login &amp; role-based dashboard access
 
 | Login (allowlist only) | Settings → Dashboard access (admin vs view-only) |
 |------------------------|--------------------------------------------------|
-| ![Login](docs/screenshots/login.png) | ![Settings](docs/screenshots/settings.png) |
+| ![Login](docs/screenshots/login.png) | ![Settings, dashboard access](docs/screenshots/settings.png) |
+
+More: [the whole Settings page](docs/screenshots/settings-retention.png), with moderation, data
+retention and connections.
 
 ## Features (current state)
 

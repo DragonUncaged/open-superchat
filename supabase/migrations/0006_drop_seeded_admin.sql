@@ -1,7 +1,7 @@
 -- 0006_drop_seeded_admin.sql — remove the hard-coded admin that 0001 used to seed.
 --
--- 0001_init.sql shipped with `insert into admins (email) values
--- ('ankit.r@even.in')`. Every self-hoster who ran it granted that address
+-- 0001_init.sql shipped with an `insert into admins` naming the original
+-- author's email. Every self-hoster who ran it granted that address
 -- permanent dashboard access to their own deployment: the allowlist is what
 -- /api/auth/signup, lib/auth.ts and every RLS policy key off, so the address
 -- could create an account and read superchats, edit the profile and manage the
@@ -17,9 +17,10 @@
 -- your own admin first (insert into admins (email, role) values
 -- ('you@example.com','admin')), then re-run this migration.
 
+-- The address is matched by its md5 so that it isn't published here in the clear.
 delete from admins
-where email = 'ankit.r@even.in'
+where md5(email) = '48c136d63d040eb9127afdb41ca88836'
   and exists (
     select 1 from admins other
-    where other.role = 'admin' and other.email <> 'ankit.r@even.in'
+    where other.role = 'admin' and md5(other.email) <> '48c136d63d040eb9127afdb41ca88836'
   );

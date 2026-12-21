@@ -24,7 +24,7 @@ match the design 1:1) · `postgres` (postgres.js) for server-side DB access · `
   local dev works without a webhook. `/api/webhook` is authoritative and idempotent
   (first-transition-only via status guard); Realtime broadcast is a TODO stub inside it.
 - **Moderation gate**: `lib/moderation.ts` — auto / approve / hold_below from `profiles`.
-- **No seeded admin**: `0001` used to `insert into admins values ('ankit.r@even.in')`, so every
+- **No seeded admin**: `0001` used to insert the original author's email into `admins`, so every
   self-hoster who ran the migrations granted that address dashboard admin on their own
   deployment — a backdoor, since the allowlist gates signup, the dashboard and all RLS.
   The seed is gone; `0006_drop_seeded_admin.sql` removes it from existing installs (skipped
@@ -32,6 +32,8 @@ match the design 1:1) · `postgres` (postgres.js) for server-side DB access · `
   **empty** allowlist and nobody can sign up: `BOOTSTRAP_ADMIN_EMAIL` claims the instance
   once, honoured only while `admins` is empty (`insert … where not exists`, so it's atomic
   and inert forever after). Never put an identity in a migration.
+- **README screenshots** are taken from a local database with `@example.com` accounts and a
+  placeholder Razorpay key. Never screenshot the real dashboard for docs.
 - **Admin allowlist**: `admins` table + RLS policies key off `auth.jwt()->>'email'`.
   Settings page manages it via `/api/admins` (last-admin delete is blocked). **No auth yet** —
   dashboard/API are open until the auth milestone (middleware + Supabase Auth). Do not deploy
@@ -98,7 +100,7 @@ Three layers: `middleware.ts` (session gate for /dashboard) → `app/dashboard/l
 RLS (0002: members read, role='admin' writes). Signup is allowlist-gated server-side in
 `/api/auth/signup` BEFORE account creation; magic links use `shouldCreateUser: false`.
 Roles: admins.role ∈ admin|viewer; APIs enforce viewer read-only; last-admin delete blocked.
-First account (ankit.r@even.in) was email-confirmed via SQL (`auth.users.email_confirmed_at`)
+The first account was email-confirmed via SQL (`auth.users.email_confirmed_at`)
 because project "Confirm email" is ON; future members confirm via the emailed link.
 Stale `created` superchats swept after 24h inside /api/orders.
 
