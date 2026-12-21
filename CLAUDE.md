@@ -201,6 +201,8 @@ Stale `created` superchats swept after 24h inside /api/orders.
 - **Money guard**: `acceptsPayments()` is true only for the home creator, and `/api/orders`
   refuses others *before* calling Razorpay, because the env keys would pay the wrong person.
   Don't relax it until creators can connect their own account (step 3).
+- `/` is the platform's own front page (`components/home/`) and names no creator; self-hosted, it
+  redirects to `/tip`. `/tip` still goes to the home creator because that link was already shared.
 - An unknown username is a 404, never the generic "Creator" fallback or the home creator.
 - `lib/handle.ts` owns username rules. A test fails if a new top-level route isn't reserved.
 - Only the home creator gets the ✓ badge; a tick on everyone would vouch for impersonators.

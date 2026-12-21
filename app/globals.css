@@ -88,6 +88,28 @@ input[type="number"] {
   appearance: textfield;
 }
 
+/* Platform front page: pitch beside the tier ladder, stacked on phones */
+.home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 460px);
+  gap: 64px;
+  align-items: center;
+}
+@media (max-width: 860px) {
+  .home-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+    align-items: start;
+  }
+}
+.home-field:focus-within {
+  outline: 2px solid #8f74ff;
+  outline-offset: 1px;
+}
+.home-grid input::placeholder {
+  color: #6b7385;
+}
+
 /* Large monitors: the card is laid out for a laptop, so scale it up whole. */
 @media (min-width: 1600px) and (min-height: 900px) {
   .tp-card {
