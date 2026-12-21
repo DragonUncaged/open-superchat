@@ -88,6 +88,13 @@ input[type="number"] {
   appearance: textfield;
 }
 
+/* Large monitors: the card is laid out for a laptop, so scale it up whole. */
+@media (min-width: 1600px) and (min-height: 900px) {
+  .tp-card {
+    zoom: 1.25;
+  }
+}
+
 /* Tip page responsive split: desktop layout ≥640px, mobile layout <640px */
 .tp-desktop {
   display: flex;

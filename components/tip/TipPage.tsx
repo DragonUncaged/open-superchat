@@ -349,7 +349,8 @@ export default function TipPage({
         overflow: "hidden",
         border: "1px solid #23262c",
         background: "repeating-linear-gradient(135deg, #15171b 0 22px, #1d2025 22px 44px)",
-        aspectRatio: "16 / 9",
+        // Desktop: fill the column, so no dead space is left under the profile.
+        ...(compact ? { aspectRatio: "16 / 9" } : { flex: "1 1 auto", minHeight: 200 }),
       }}
     >
       <span
@@ -360,11 +361,11 @@ export default function TipPage({
           alignItems: "center",
           justifyContent: "center",
           font: "500 10px/1 'JetBrains Mono'",
-          color: "#363C48",
+          color: "#6B7385",
           letterSpacing: ".16em",
         }}
       >
-        LIVE GAMEPLAY
+        ON-STREAM PREVIEW
       </span>
       {profile.isLive && (
         <span
@@ -535,7 +536,7 @@ export default function TipPage({
           background: `linear-gradient(to right, ${d.tc} ${sliderPct}, #262B36 ${sliderPct})`,
         }}
       />
-      <div style={{ display: "flex", justifyContent: "space-between", font: "500 9px/1 'JetBrains Mono'", color: "#545C6B" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", font: "500 11px/1 'JetBrains Mono'", color: "#8A93A5" }}>
         <span>₹{formatINR(profile.minAmount)} min</span>
         <span>₹{formatINR(SLIDER_MAX)} max</span>
       </div>
@@ -738,7 +739,7 @@ export default function TipPage({
       <span style={{ font: "700 12px/1 'JetBrains Mono'", letterSpacing: ".14em", color: "#7C5CFF", textTransform: "uppercase" }}>
         OpenSuperChat
       </span>
-      <span style={{ font: "400 9px/1 'JetBrains Mono'", color: "#3A414D", letterSpacing: ".1em" }}>{label}</span>
+      <span style={{ font: "500 10.5px/1 'JetBrains Mono'", color: "#8A93A5", letterSpacing: ".08em" }}>{label}</span>
     </div>
   );
 
@@ -750,8 +751,8 @@ export default function TipPage({
         justifyContent: "center",
         gap: 6,
         marginTop: 10,
-        font: "400 10px/1 'JetBrains Mono'",
-        color: "#4A5262",
+        font: "400 11.5px/1.3 'Space Grotesk'",
+        color: "#8A93A5",
       }}
     >
       <span>🔒</span>
@@ -766,6 +767,7 @@ export default function TipPage({
       {/* ================= DESKTOP ================= */}
       <div className="tp-desktop" style={{ height: "100%", alignItems: "center", justifyContent: "center", padding: "clamp(12px, 2.5vh, 26px) 16px" }}>
         <div
+          className="tp-card"
           style={{
             width: "100%",
             maxWidth: 980,
@@ -796,7 +798,7 @@ export default function TipPage({
               {avatarBlock(50)}
               {channelIdentity(18)}
             </div>
-            <div style={{ marginTop: "auto", paddingTop: 4 }}>{stateChipsRow}</div>
+            {stateChipsRow}
           </div>
 
           {/* RIGHT: form */}
