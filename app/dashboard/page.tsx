@@ -1,6 +1,7 @@
-import { redirect } from "next/navigation";
+import EarningsClient from "@/components/earnings/EarningsClient";
 
-// The live feed is the dashboard's home until the earnings view lands.
+export const dynamic = "force-dynamic";
+
 export default function DashboardHome() {
-  redirect("/dashboard/feed");
+  return <EarningsClient />;
 }

@@ -153,11 +153,26 @@ Stale `created` superchats swept after 24h inside /api/orders.
 - `npm test` = `node --test lib/*.test.ts` (Node ≥ 22.18 strips types natively; tsconfig has
   `allowImportingTsExtensions` so tests import `./x.ts`). Pure modules only — `lib/alert.ts`,
   `lib/tiers.ts`, `lib/nav.ts` must stay import-free for that.
-- `/dashboard` → `/dashboard/feed`; post-login default is `/dashboard`.
+- Post-login default is `/dashboard` (Earnings).
+
+## Earnings + history (done 2026-12-22)
+
+- **Earned = paid and not refunded, including `hidden`** (departure from technical-design §8):
+  hiding takes a chat off stream, the creator keeps the money. Refunds are reported separately.
+- **Days are IST** (`REPORT_TZ` in `lib/report.ts`), never the DB's UTC.
+- Deltas compare with the **same elapsed slice** of the previous period, not all of it.
+- Fees: `razorpay_fee` where the webhook stored it, else `profiles.fee_percent`; the UI says how
+  many are estimated. Without a webhook every fee is an estimate.
+- Totals only cover rows retention has kept; the page says so when retention is on.
+- **postgres.js gotcha**: a param written `${x}::timestamptz` goes through a JS `Date`
+  (`-infinity` throws, microseconds are lost, keyset paging skips rows). Write
+  `${x}::text::timestamptz`.
+- CSV cells go through `csvCell()` (formula injection: names and messages are strangers' text).
+- `lib/report.ts` is pure and import-free (unit-tested); SQL is in `lib/stats.ts`, `lib/history.ts`.
 
 ## Next milestones (per §12 build order)
 
 5. Razorpay webhook for real (create in dashboard → tunnel → paste `RAZORPAY_WEBHOOK_SECRET`).
 6. Overlay ticker / wall modes (`?mode=`) using the real tier pin durations; TTS; overlay
    settings UI (position, sound volume, min amount for a full alert).
-7. Earnings dashboard (`/api/stats`), history/CSV.
+7. Goals, setup wizard.

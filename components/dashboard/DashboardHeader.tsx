@@ -8,7 +8,9 @@ import { createSupabaseBrowser } from "@/lib/supabase/client";
 export type Me = { email: string; role: "admin" | "viewer" };
 
 const TABS = [
+  { href: "/dashboard", label: "Earnings", key: "earnings" },
   { href: "/dashboard/feed", label: "Live feed", key: "feed" },
+  { href: "/dashboard/history", label: "History", key: "history" },
   { href: "/dashboard/settings", label: "Settings", key: "settings" },
 ] as const;
 

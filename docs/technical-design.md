@@ -236,6 +236,8 @@ export function clampMessage(message: string, tier: Tier): string {
 
 ## 8. Earnings / analytics (the dashboard back-end)
 
+> **As built (Dec 2026):** `hidden` rows count as earned (the creator keeps that money), days are IST, amounts of refunded chats are reported separately, and "live" is a 15s refetch. See `lib/stats.ts` and CLAUDE.md.
+
 The dashboard is **read-only aggregates** over `superchats` where `status in ('paid','approved','shown')`. For MVP, compute on the fly with SQL (add a materialized view later if it gets heavy).
 
 **`GET /api/stats?range=today|week|month|all`** returns:
