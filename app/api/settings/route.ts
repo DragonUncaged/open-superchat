@@ -4,6 +4,8 @@ import { getSessionAdmin } from "@/lib/auth";
 import { razorpayConfigured } from "@/lib/razorpay";
 import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
 import { readJsonBody, bodyErrorResponse } from "@/lib/body";
+import { handleProblem, normalizeHandle } from "@/lib/handle";
+import { platformMode } from "@/lib/mode";
 
 function sanitizeText(s: unknown, max: number): string {
   if (typeof s !== "string") return "";
@@ -38,9 +40,12 @@ export async function GET() {
   if (!me) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   const profile = await getProfile();
   if (!profile) {
-    return NextResponse.json({ error: "No profile", connections: connections() }, { status: 404 });
+    return NextResponse.json(
+      { error: "No profile", connections: connections(), platform: platformMode() },
+      { status: 404 }
+    );
   }
-  return NextResponse.json({ profile, connections: connections() });
+  return NextResponse.json({ profile, connections: connections(), platform: platformMode() });
 }
 
 export async function POST(req: Request) {
@@ -54,6 +59,7 @@ export async function POST(req: Request) {
   }
   const parsed = await readJsonBody<{
     display_name?: unknown;
+    handle?: unknown;
     tagline?: unknown;
     is_live?: unknown;
     preset_amounts?: unknown;
@@ -74,6 +80,18 @@ export async function POST(req: Request) {
     typeof body.display_name === "string" && body.display_name.trim()
       ? sanitizeText(body.display_name, 60)
       : profile.display_name;
+
+  // Only checked when it changes, so a username from before these rules can't
+  // block saving the rest of the form.
+  let handle = profile.handle;
+  if (platformMode() && typeof body.handle === "string") {
+    const wanted = normalizeHandle(body.handle);
+    if (wanted !== profile.handle) {
+      const problem = handleProblem(wanted);
+      if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+      handle = wanted;
+    }
+  }
   const tagline =
     typeof body.tagline === "string" ? sanitizeText(body.tagline, 160) : profile.tagline;
   const isLive = typeof body.is_live === "boolean" ? body.is_live : profile.is_live;
@@ -151,20 +169,31 @@ export async function POST(req: Request) {
       ? (body.retention_days as number)
       : profile.retention_days;
 
-  const [updated] = await sql`
-    update profiles
-    set display_name = ${displayName},
-        tagline = ${tagline},
-        is_live = ${isLive ?? false},
-        preset_amounts = ${presets},
-        min_amount = ${minAmount},
-        moderation_mode = ${moderationMode},
-        hold_below_amount = ${holdBelowAmount},
-        retention_mode = ${retentionMode},
-        retention_count = ${retentionCount},
-        retention_days = ${retentionDays}
-    where id = ${profile.id}
-    returning *
-  `;
+  let updated;
+  try {
+    [updated] = await sql`
+      update profiles
+      set display_name = ${displayName},
+          handle = ${handle},
+          tagline = ${tagline},
+          is_live = ${isLive ?? false},
+          preset_amounts = ${presets},
+          min_amount = ${minAmount},
+          moderation_mode = ${moderationMode},
+          hold_below_amount = ${holdBelowAmount},
+          retention_mode = ${retentionMode},
+          retention_count = ${retentionCount},
+          retention_days = ${retentionDays}
+      where id = ${profile.id}
+      returning *
+    `;
+  } catch (e) {
+    // profiles.handle is unique: the constraint decides, so two creators saving
+    // the same name at the same moment can't both get it.
+    if ((e as { code?: unknown } | null)?.code === "23505") {
+      return NextResponse.json({ error: "That username is taken" }, { status: 409 });
+    }
+    throw e;
+  }
   return NextResponse.json({ profile: updated });
 }

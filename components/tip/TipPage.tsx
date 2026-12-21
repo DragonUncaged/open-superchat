@@ -29,6 +29,9 @@ export type TipProfile = {
   presets: number[];
   minAmount: number;
   isLive: boolean;
+  platform: boolean; // many creators on this site, vs one self-hosted creator
+  verified: boolean;
+  accepting: boolean; // false: this creator can't be paid yet
 };
 
 // "unconfirmed": Razorpay took the money (Checkout's success handler fired) but
@@ -122,7 +125,7 @@ export default function TipPage({
       over,
       belowMin,
       nudgeText,
-      payDisabled: belowMin || over,
+      payDisabled: belowMin || over || !profile.accepting,
       tc,
       tierTint: rgba(tc, 0.14),
       tierTintStrong: rgba(tc, 0.28),
@@ -134,7 +137,7 @@ export default function TipPage({
           ? `0 0 30px ${rgba(tc, 0.35)}, 0 8px 22px rgba(0,0,0,.45)`
           : "0 6px 18px rgba(0,0,0,.4)",
     };
-  }, [amount, message, tiers, profile.minAmount]);
+  }, [amount, message, tiers, profile.minAmount, profile.accepting]);
 
   const previewName = anonymous ? "Anonymous" : name.trim() || "You";
   const previewInitial = anonymous ? "?" : name.trim() ? name.trim()[0].toUpperCase() : "★";
@@ -147,11 +150,13 @@ export default function TipPage({
     : d.len > d.tier.max_message * 0.85
       ? "#FFC400"
       : "#6B7385";
-  const payText = d.belowMin
-    ? `Enter at least ₹${formatINR(profile.minAmount)}`
-    : d.over
-      ? "Message too long for this tier"
-      : `Send ₹${formatINR(amount)} Super Chat  →`;
+  const payText = !profile.accepting
+    ? "Not accepting Super Chats yet"
+    : d.belowMin
+      ? `Enter at least ₹${formatINR(profile.minAmount)}`
+      : d.over
+        ? "Message too long for this tier"
+        : `Send ₹${formatINR(amount)} Super Chat  →`;
 
   function setAmount(v: number | string) {
     let n = Math.round(Number(v) || 0);
@@ -176,6 +181,7 @@ export default function TipPage({
           message,
           name: anonymous ? null : name.trim() || null,
           anonymous,
+          handle: profile.platform ? profile.handle : undefined,
         }),
       });
       const data = await res.json();
@@ -430,21 +436,23 @@ export default function TipPage({
     <div style={{ minWidth: 0, flex: 1 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <span style={{ font: `700 ${nameSize}px/1.1 'Space Grotesk'`, letterSpacing: "-0.01em" }}>{profile.displayName}</span>
-        <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: nameSize >= 18 ? 15 : 14,
-            height: nameSize >= 18 ? 15 : 14,
-            borderRadius: "50%",
-            background: accent,
-            color: "#0B0D12",
-            font: `700 ${nameSize >= 18 ? 10 : 9}px/1 'Space Grotesk'`,
-          }}
-        >
-          ✓
-        </span>
+        {profile.verified && (
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: nameSize >= 18 ? 15 : 14,
+              height: nameSize >= 18 ? 15 : 14,
+              borderRadius: "50%",
+              background: accent,
+              color: "#0B0D12",
+              font: `700 ${nameSize >= 18 ? 10 : 9}px/1 'Space Grotesk'`,
+            }}
+          >
+            ✓
+          </span>
+        )}
       </div>
       <div
         style={{
@@ -792,7 +800,7 @@ export default function TipPage({
               background: "linear-gradient(180deg, #12151C, #0D1016)",
             }}
           >
-            {brandRow("SELF-HOSTED · 0% FEE")}
+            {brandRow(profile.platform ? "0% FEE" : "SELF-HOSTED · 0% FEE")}
             {gameFrame(false)}
             <div style={{ display: "flex", alignItems: "center", gap: 13 }}>
               {avatarBlock(50)}

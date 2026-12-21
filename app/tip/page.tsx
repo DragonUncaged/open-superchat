@@ -1,5 +1,8 @@
+import { redirect } from "next/navigation";
 import TipPage, { type TipProfile } from "@/components/tip/TipPage";
-import { getProfile, getTiers } from "@/lib/db";
+import { homeCreator, type Creator } from "@/lib/creators";
+import { DEFAULT_PRESETS, tipPageProps } from "@/lib/tip-page";
+import { platformMode } from "@/lib/mode";
 import { DEFAULT_TIERS, MIN_AMOUNT, type Tier } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
@@ -12,34 +15,32 @@ const FALLBACK: TipProfile = {
   handle: null,
   tagline: null,
   accent: "#7C5CFF",
-  presets: [40, 100, 500, 1000, 2000, 5000],
+  presets: DEFAULT_PRESETS,
   minAmount: MIN_AMOUNT,
   isLive: false,
+  platform: false,
+  verified: true,
+  accepting: true,
 };
 
-export default async function Tip() {
-  let profile = FALLBACK;
-  let tiers: Tier[] = DEFAULT_TIERS;
+export default async function Tip({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  let creator: Creator | null = null;
+  let props: { profile: TipProfile; tiers: Tier[] } = { profile: FALLBACK, tiers: DEFAULT_TIERS };
   try {
-    const p = await getProfile();
-    if (p) {
-      const t = await getTiers(p.id);
-      if (t.length) tiers = t;
-      profile = {
-        displayName: p.display_name,
-        handle: p.handle,
-        tagline: p.tagline,
-        accent:
-          typeof p.overlay_settings?.accent === "string"
-            ? (p.overlay_settings.accent as string)
-            : "#7C5CFF",
-        presets: p.preset_amounts?.length ? p.preset_amounts : FALLBACK.presets,
-        minAmount: p.min_amount,
-        isLive: Boolean(p.is_live),
-      };
-    }
+    creator = await homeCreator();
+    if (creator) props = await tipPageProps(creator);
   } catch (e) {
     console.error("tip page: falling back to defaults —", e);
   }
-  return <TipPage profile={profile} tiers={tiers} />;
+  // Links shared before platform mode was switched on keep working. Outside the
+  // try: redirect() works by throwing.
+  if (platformMode() && creator?.profile.handle) {
+    const debug = (await searchParams).debug !== undefined ? "?debug=1" : "";
+    redirect(`/${creator.profile.handle}/tip${debug}`);
+  }
+  return <TipPage {...props} />;
 }

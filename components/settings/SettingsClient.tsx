@@ -3,12 +3,14 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import DashboardHeader from "@/components/dashboard/DashboardHeader";
 import { formatINR } from "@/lib/tiers";
+import { HANDLE_MAX, handleProblem, normalizeHandle } from "@/lib/handle";
 
 type Admin = { email: string; role: string; created_at: string | null };
 type Me = { email: string; role: "admin" | "viewer" };
 type RetentionMode = "unlimited" | "count" | "days";
 type ModerationMode = "auto" | "approve" | "hold_below";
 type Profile = {
+  handle: string | null;
   display_name: string;
   moderation_mode: ModerationMode;
   hold_below_amount: number | null;
@@ -120,6 +122,10 @@ export default function SettingsClient() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [tagline, setTagline] = useState("");
+  const [handle, setHandle] = useState("");
+  const [platform, setPlatform] = useState(false); // many creators: usernames matter
+  const [origin, setOrigin] = useState("");
+  const [saveError, setSaveError] = useState("");
   const [isLive, setIsLive] = useState(false);
   const [retentionMode, setRetentionMode] = useState<RetentionMode>("unlimited");
   const [retentionCount, setRetentionCount] = useState(2000);
@@ -134,9 +140,13 @@ export default function SettingsClient() {
   const [health, setHealth] = useState<Health | null>(null);
 
   const isAdmin = me?.role === "admin";
+  const wantedHandle = normalizeHandle(handle);
+  const usernameProblem =
+    wantedHandle === (profile?.handle ?? "") && wantedHandle ? null : handleProblem(wantedHandle);
   const adminCount = admins.filter((a) => a.role === "admin").length;
 
   useEffect(() => {
+    setOrigin(window.location.host);
     fetch("/api/admins").then(async (r) => {
       if (r.status === 401) {
         window.location.href = "/login";
@@ -157,10 +167,12 @@ export default function SettingsClient() {
       })
       .then((d) => {
         if (d.connections) setHealth(d.connections);
+        setPlatform(Boolean(d.platform));
         if (d.profile) {
           setProfile(d.profile);
           setDisplayName(d.profile.display_name ?? "");
           setTagline(d.profile.tagline ?? "");
+          setHandle(d.profile.handle ?? "");
           setIsLive(Boolean(d.profile.is_live));
           setRetentionMode(d.profile.retention_mode ?? "unlimited");
           setRetentionCount(d.profile.retention_count ?? 2000);
@@ -215,16 +227,28 @@ export default function SettingsClient() {
 
   async function saveProfile() {
     setSaveState("saving");
+    setSaveError("");
     try {
       const res = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ display_name: displayName, tagline, is_live: isLive }),
+        body: JSON.stringify({
+          display_name: displayName,
+          tagline,
+          is_live: isLive,
+          ...(platform && handle.trim() ? { handle } : {}),
+        }),
       });
-      if (!res.ok) throw new Error();
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "Could not save");
+      if (d.profile) {
+        setProfile(d.profile);
+        setHandle(d.profile.handle ?? "");
+      }
       setSaveState("saved");
       setTimeout(() => setSaveState("idle"), 1800);
-    } catch {
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : "Could not save");
       setSaveState("error");
     }
   }
@@ -277,7 +301,7 @@ export default function SettingsClient() {
         <section style={card}>
           <div>
             <div style={sectionTitle}>Profile</div>
-            <div style={sectionSub}>Drives the public /tip page — name, tagline and the LIVE badge.</div>
+            <div style={sectionSub}>Drives your public tip page — name, tagline and the LIVE badge.</div>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <span style={label}>Display name</span>
@@ -288,6 +312,28 @@ export default function SettingsClient() {
               style={{ ...inputStyle, opacity: isAdmin ? 1 : 0.6 }}
             />
           </div>
+          {platform && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <span style={label}>Username</span>
+              <input
+                aria-label="Username"
+                value={handle}
+                maxLength={HANDLE_MAX + 1}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                onInput={(e) => setHandle((e.target as HTMLInputElement).value)}
+                disabled={!isAdmin}
+                style={{ ...inputStyle, opacity: isAdmin ? 1 : 0.6 }}
+              />
+              <span style={{ font: "400 12px/1.5 'Space Grotesk'", color: usernameProblem ? "#FF7B7B" : "#8A93A5" }}>
+                {usernameProblem ??
+                  (wantedHandle !== (profile?.handle ?? "")
+                    ? `Your link becomes ${origin}/${wantedHandle}/tip. The old one stops working.`
+                    : `Your tip page: ${origin}/${wantedHandle}/tip`)}
+              </span>
+            </div>
+          )}
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <span style={label}>Tagline</span>
             <input
@@ -360,6 +406,9 @@ export default function SettingsClient() {
               {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved ✓" : saveState === "error" ? "Retry save" : "Save profile"}
             </button>
           </div>
+          {saveError && (
+            <div role="alert" style={{ font: "500 12.5px/1.5 'Space Grotesk'", color: "#FF7B7B" }}>{saveError}</div>
+          )}
         </section>
 
         {/* Access — the admins allowlist */}

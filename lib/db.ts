@@ -52,9 +52,10 @@ export type TierRow = {
   pin_seconds: number;
 };
 
+// The "home" creator: the only one on a self-hosted install (lib/creators.ts).
 export async function getProfile(): Promise<ProfileRow | null> {
   const rows = await sql<ProfileRow[]>`
-    select * from profiles order by created_at asc limit 1
+    select * from profiles order by created_at asc, id asc limit 1
   `;
   return rows[0] ?? null;
 }

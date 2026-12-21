@@ -188,7 +188,28 @@ Stale `created` superchats swept after 24h inside /api/orders.
 - CSV cells go through `csvCell()` (formula injection: names and messages are strangers' text).
 - `lib/report.ts` is pure and import-free (unit-tested); SQL is in `lib/stats.ts`, `lib/history.ts`.
 
+## One creator or many (step 1 of 3 done 2026-12-22)
+
+- `PLATFORM_MODE=true` ⇒ tip pages at `/<username>/tip`, `/tip` redirects to the home creator.
+  Unset (default) ⇒ self-hosted: `/tip` only, `/<username>/…` is a 404, usernames are ignored.
+  Read at request time (`lib/mode.ts`), never `NEXT_PUBLIC_*`.
+- **Home creator** = oldest profile = `getProfile()`. `admins`, the dashboard, `OVERLAY_TOKEN` and
+  the env Razorpay keys all belong to it. Public code must not call `getProfile()`: use
+  `lib/creators.ts`, and read moderation rules from the row's own profile (verify + webhook do).
+- **Money guard**: `acceptsPayments()` is true only for the home creator, and `/api/orders`
+  refuses others *before* calling Razorpay, because the env keys would pay the wrong person.
+  Don't relax it until creators can connect their own account (step 3).
+- An unknown username is a 404, never the generic "Creator" fallback or the home creator.
+- `lib/handle.ts` owns username rules. A test fails if a new top-level route isn't reserved.
+- Only the home creator gets the ✓ badge; a tick on everyone would vouch for impersonators.
+- **Step 2 must fix before signup opens**: RLS and `admins` are instance-wide, so any member could
+  read every creator's rows through the Data API; the overlay token and its context cache are
+  instance-wide; a released username can be claimed by someone else (old links then lead to them).
+
 ## Next milestones (per §12 build order)
+
+0. Platform step 2: creator signup, per-creator members + RLS, dashboard and overlay token.
+   Platform step 3: each creator connects their own Razorpay (keys encrypted at rest).
 
 5. Razorpay webhook for real (create in dashboard → tunnel → paste `RAZORPAY_WEBHOOK_SECRET`).
 6. Overlay TTS and sound volume.

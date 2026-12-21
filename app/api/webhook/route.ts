@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { sql, getProfile } from "@/lib/db";
+import { sql, type ProfileRow } from "@/lib/db";
 import { verifyWebhookSignature } from "@/lib/razorpay";
 import { gatedStatus } from "@/lib/moderation";
 import { readTextBody, MAX_WEBHOOK_BYTES, bodyErrorResponse } from "@/lib/body";
@@ -60,10 +60,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true }); // Malformed payload; ignore
     }
 
-    // Fetch the expected superchat row to verify amount matches (defense-in-depth)
-    const expected = await sql<{ id: string; amount: number }[]>`
-      select id, amount from superchats
-      where razorpay_order_id = ${orderId}
+    // Fetch the expected superchat row to verify amount matches (defense-in-depth),
+    // with the moderation rules of the creator it was for.
+    const expected = await sql<
+      ({ id: string; amount: number } & Pick<ProfileRow, "moderation_mode" | "hold_below_amount">)[]
+    >`
+      select s.id, s.amount, p.moderation_mode, p.hold_below_amount
+      from superchats s left join profiles p on p.id = s.profile_id
+      where s.razorpay_order_id = ${orderId}
       limit 1
     `;
     if (!expected.length) {
@@ -82,8 +86,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    const profile = await getProfile();
-    const status = profile ? gatedStatus(profile, payment.amount) : "paid";
+    const status = gatedStatus(expected[0], payment.amount);
     const fee =
       Number.isInteger(payment.fee) && (payment.fee as number) >= 0 ? (payment.fee as number) : null;
 

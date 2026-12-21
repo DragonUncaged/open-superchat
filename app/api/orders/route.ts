@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
-import { sql, getProfile, getTiers } from "@/lib/db";
+import { sql, getTiers } from "@/lib/db";
+import { acceptsPayments, creatorForOrder } from "@/lib/creators";
+import { platformMode } from "@/lib/mode";
 import { getRazorpay, razorpayConfigured } from "@/lib/razorpay";
 import { tierForAmount, clampMessage, MAX_AMOUNT, DEFAULT_TIERS } from "@/lib/tiers";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
@@ -34,14 +36,25 @@ export async function POST(req: Request) {
     message?: unknown;
     name?: unknown;
     anonymous?: unknown;
+    handle?: unknown;
   }>(req);
   if (!parsed.ok) return bodyErrorResponse(parsed.reason);
   const body = parsed.body ?? ({} as typeof parsed.body);
 
-  const profile = await getProfile();
-  if (!profile) {
-    return NextResponse.json({ error: "No creator profile configured" }, { status: 503 });
+  const creator = await creatorForOrder(body.handle);
+  if (!creator) {
+    return platformMode() && body.handle != null
+      ? NextResponse.json({ error: "That creator doesn't exist" }, { status: 404 })
+      : NextResponse.json({ error: "No creator profile configured" }, { status: 503 });
   }
+  // Before anything reaches Razorpay: see acceptsPayments().
+  if (!acceptsPayments(creator)) {
+    return NextResponse.json(
+      { error: "This creator isn't accepting Super Chats yet" },
+      { status: 409 }
+    );
+  }
+  const { profile } = creator;
 
   const amount = Math.round(Number(body.amount));
   if (!Number.isFinite(amount) || amount < profile.min_amount || amount > MAX_AMOUNT) {

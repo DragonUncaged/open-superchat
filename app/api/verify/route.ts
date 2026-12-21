@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { sql, getProfile } from "@/lib/db";
+import { sql, type ProfileRow } from "@/lib/db";
 import { verifyCheckoutSignature, getRazorpay } from "@/lib/razorpay";
 import { gatedStatus } from "@/lib/moderation";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
@@ -52,9 +52,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Signature verification failed" }, { status: 400 });
   }
 
-  const profile = await getProfile();
-  const rows = await sql<{ id: string; amount: number; status: string }[]>`
-    select id, amount, status from superchats where razorpay_order_id = ${razorpay_order_id} limit 1
+  // The moderation rules are those of the creator this order was for.
+  const rows = await sql<
+    ({ id: string; amount: number } & Pick<ProfileRow, "moderation_mode" | "hold_below_amount">)[]
+  >`
+    select s.id, s.amount, p.moderation_mode, p.hold_below_amount
+    from superchats s left join profiles p on p.id = s.profile_id
+    where s.razorpay_order_id = ${razorpay_order_id} limit 1
   `;
   if (!rows.length) {
     return NextResponse.json({ error: "Unknown order" }, { status: 404 });
@@ -90,7 +94,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Payment not verified" }, { status: 400 });
   }
 
-  const status = profile ? gatedStatus(profile, row.amount) : "paid";
+  const status = gatedStatus(row, row.amount);
   // Never downgrade a row the webhook already advanced; unique payment_id also
   // blocks reusing one payment across orders.
   await sql`
