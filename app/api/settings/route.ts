@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { sql, getProfile } from "@/lib/db";
 import { getSessionAdmin } from "@/lib/auth";
+import { razorpayConfigured } from "@/lib/razorpay";
 import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
 import { readJsonBody, bodyErrorResponse } from "@/lib/body";
 
@@ -13,12 +14,33 @@ function sanitizeText(s: unknown, max: number): string {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Setup status for the Settings → Connections card. Members only: the public
+// /api/health deliberately returns nothing but { ok }. Booleans, plus the
+// Razorpay *publishable* key id, which every tip-page visitor already receives
+// from /api/orders. No secret leaves the server.
+function connections() {
+  const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || null;
+  return {
+    db: true, // this handler just read the profile
+    razorpay: razorpayConfigured(),
+    razorpayKeyId: keyId,
+    razorpayMode: keyId?.startsWith("rzp_live_")
+      ? ("live" as const)
+      : keyId?.startsWith("rzp_test_")
+        ? ("test" as const)
+        : null,
+    webhookSecret: Boolean(process.env.RAZORPAY_WEBHOOK_SECRET),
+  };
+}
+
 export async function GET() {
   const me = await getSessionAdmin();
   if (!me) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   const profile = await getProfile();
-  if (!profile) return NextResponse.json({ error: "No profile" }, { status: 404 });
-  return NextResponse.json({ profile });
+  if (!profile) {
+    return NextResponse.json({ error: "No profile", connections: connections() }, { status: 404 });
+  }
+  return NextResponse.json({ profile, connections: connections() });
 }
 
 export async function POST(req: Request) {

@@ -15,12 +15,15 @@ type Profile = {
   retention_count: number;
   retention_days: number;
 };
+// From GET /api/settings (members only). The public /api/health only says
+// { ok }, so it can't drive this card. When the settings read itself fails,
+// only `db` is known.
 type Health = {
   db: boolean;
-  razorpay: boolean;
-  razorpayKeyId: string | null;
-  webhookSecret: boolean;
-  supabaseKeys: boolean;
+  razorpay?: boolean;
+  razorpayKeyId?: string | null;
+  razorpayMode?: "test" | "live" | null;
+  webhookSecret?: boolean;
 };
 
 const card: CSSProperties = {
@@ -138,8 +141,16 @@ export default function SettingsClient() {
       setMe(d.me ?? null);
     });
     fetch("/api/settings")
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (r.status === 401) return {};
+        // 200 and 404 (no profile row yet) both carry `connections`; anything
+        // without it means the DB read failed.
+        const d = await r.json().catch(() => null);
+        if (!d?.connections) throw new Error(String(r.status));
+        return d;
+      })
       .then((d) => {
+        if (d.connections) setHealth(d.connections);
         if (d.profile) {
           setProfile(d.profile);
           setDisplayName(d.profile.display_name ?? "");
@@ -150,11 +161,7 @@ export default function SettingsClient() {
           setRetentionDays(d.profile.retention_days ?? 7);
         }
       })
-      .catch(() => {});
-    fetch("/api/health")
-      .then((r) => r.json())
-      .then(setHealth)
-      .catch(() => {});
+      .catch(() => setHealth({ db: false }));
   }, []);
 
   async function signOut() {
@@ -651,14 +658,22 @@ export default function SettingsClient() {
                   {health?.razorpayKeyId ?? "—"}
                 </div>
               </div>
-              {health && <Pill ok={health.razorpay} yes="CONNECTED · TEST" no="NOT CONFIGURED" />}
+              {health?.razorpay !== undefined && (
+                <Pill
+                  ok={health.razorpay}
+                  yes={health.razorpayMode ? `CONNECTED · ${health.razorpayMode.toUpperCase()}` : "CONNECTED"}
+                  no="NOT CONFIGURED"
+                />
+              )}
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "#1C2029", border: "1px solid #262B36", borderRadius: 12, padding: "11px 13px" }}>
               <div>
                 <div style={{ font: "600 13px/1.3 'Space Grotesk'", color: "#F2F4F8" }}>Webhook</div>
                 <div style={{ font: "400 11px/1.4 'JetBrains Mono'", color: "#6B7385" }}>payment.captured → /api/webhook</div>
               </div>
-              {health && <Pill ok={health.webhookSecret} yes="SECRET SET" no="NOT CREATED YET" />}
+              {health?.webhookSecret !== undefined && (
+                <Pill ok={health.webhookSecret} yes="SECRET SET" no="NOT CREATED YET" />
+              )}
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "#1C2029", border: "1px solid #262B36", borderRadius: 12, padding: "11px 13px" }}>
               <div>
