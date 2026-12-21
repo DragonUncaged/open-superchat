@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import DashboardHeader, { type Me } from "@/components/dashboard/DashboardHeader";
+import BoardClient from "@/components/overlay/BoardClient";
 import OverlayClient from "@/components/overlay/OverlayClient";
+import { OVERLAY_MODES, POSITIONS, overlayQuery, parseOverlayOptions, type OverlayMode, type OverlayOptions, type OverlayPosition } from "@/lib/overlay-options";
 import { type FeedRow, type ModerationAction, canModerate, rgba } from "@/lib/alert";
 import { formatINR } from "@/lib/tiers";
 
@@ -43,6 +45,12 @@ const smallBtn: CSSProperties = {
   border: "1px solid #2A303C",
   color: "#9AA3B2",
   whiteSpace: "nowrap",
+};
+
+const MODE_INFO: Record<OverlayMode, { label: string; help: string }> = {
+  alert: { label: "Alert", help: "One big card at a time, with sound. Bigger tiers stay longer." },
+  ticker: { label: "Ticker", help: "A slim strip of recent Super Chats, each pinned for its tier's full time. Use it alongside the alert overlay." },
+  wall: { label: "Wall", help: "A column of pinned Super Chats, each up for its tier's full time. Use it alongside the alert overlay." },
 };
 
 const ACTIONS: { action: ModerationAction; label: string; tone: string }[] = [
@@ -174,6 +182,7 @@ export default function FeedClient() {
   const [overlay, setOverlay] = useState<OverlayInfo | null>(null);
   const [origin, setOrigin] = useState("");
   const [copied, setCopied] = useState(false);
+  const [opts, setOpts] = useState<OverlayOptions>(() => parseOverlayOptions(() => null));
   const [testState, setTestState] = useState<{ busy: boolean; msg: string }>({ busy: false, msg: "" });
 
   const isAdmin = feed?.me.role === "admin";
@@ -256,17 +265,17 @@ export default function FeedClient() {
   async function copyUrl() {
     if (!overlay?.path) return;
     try {
-      await navigator.clipboard.writeText(origin + overlay.path);
+      await navigator.clipboard.writeText(origin + overlay.path + overlayQuery(opts));
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      window.prompt("Copy the overlay URL", origin + overlay.path);
+      window.prompt("Copy the overlay URL", origin + overlay.path + overlayQuery(opts));
     }
   }
 
   const maskedUrl =
     overlay?.path && overlay.token
-      ? `${origin}/overlay?token=${overlay.token.slice(0, 4)}…${overlay.token.slice(-4)}`
+      ? `${origin}/overlay?token=${overlay.token.slice(0, 4)}…${overlay.token.slice(-4)}${overlayQuery(opts)}`
       : "";
   const held = feed?.held ?? [];
   const items = (feed?.items ?? []).filter((r) => r.status !== "paid"); // held ones live above
@@ -282,7 +291,7 @@ export default function FeedClient() {
             <div>
               <div style={sectionTitle}>OBS overlay</div>
               <div style={sectionSub}>
-                Add the URL as a Browser Source at 1920×1080. Alerts play one at a time, longer for bigger tiers.
+                Add the URL as a Browser Source at 1920×1080. {MODE_INFO[opts.mode].help}
               </div>
             </div>
             {feed && (
@@ -299,6 +308,45 @@ export default function FeedClient() {
           ) : (
             <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
               <div style={{ flex: "1 1 320px", display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  {OVERLAY_MODES.map((m) => (
+                    <button
+                      key={m}
+                      aria-pressed={opts.mode === m}
+                      onClick={() => setOpts(parseOverlayOptions((k) => (k === "mode" ? m : null)))}
+                      style={{ ...smallBtn, ...(opts.mode === m ? { background: "rgba(124,92,255,.18)", border: "1px solid #7C5CFF", color: "#F2F4F8" } : {}) }}
+                    >
+                      {MODE_INFO[m].label}
+                    </button>
+                  ))}
+                  <select
+                    aria-label="Position"
+                    value={opts.position}
+                    onChange={(e) => setOpts({ ...opts, position: e.target.value as OverlayPosition })}
+                    style={{ ...smallBtn, background: "#1C2029", color: "#F2F4F8" }}
+                  >
+                    {POSITIONS[opts.mode].map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}
+                  </select>
+                </div>
+                <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", font: "500 12px/1.4 'Space Grotesk'", color: "#9AA3B2" }}>
+                  {opts.mode === "alert" ? (
+                    <>
+                      <label><input type="checkbox" checked={opts.sound} onChange={(e) => setOpts({ ...opts, sound: e.target.checked })} /> Sound</label>
+                      <label>
+                        Only alert from ₹{" "}
+                        <input
+                          type="number" min={0} step={1} value={opts.min || ""} placeholder="any"
+                          onChange={(e) => setOpts({ ...opts, min: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+                          style={{ width: 76, background: "#1C2029", border: "1px solid #262B36", borderRadius: 8, padding: "6px 8px", color: "#F2F4F8" }}
+                        />
+                      </label>
+                    </>
+                  ) : (
+                    <label>
+                      <input type="checkbox" checked={opts.solo} onChange={(e) => setOpts({ ...opts, solo: e.target.checked })} /> I don&apos;t use the alert overlay
+                    </label>
+                  )}
+                </div>
                 <div style={{ display: "flex", gap: 8 }}>
                   <div
                     style={{
@@ -355,7 +403,11 @@ export default function FeedClient() {
                   position: "relative",
                 }}
               >
-                {overlay?.token && <OverlayClient token={overlay.token} preview sound={false} showStatus />}
+                {overlay?.token && (opts.mode === "alert" ? (
+                  <OverlayClient token={overlay.token} preview sound={false} position={opts.position} min={opts.min} showStatus />
+                ) : (
+                  <BoardClient token={overlay.token} mode={opts.mode} position={opts.position} showStatus />
+                ))}
                 <span style={{ position: "absolute", top: 8, left: 10, font: "600 9px/1 'JetBrains Mono'", letterSpacing: ".12em", color: "#454C5A" }}>
                   LIVE PREVIEW
                 </span>

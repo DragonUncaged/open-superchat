@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  boardRemainingMs,
+  inkOn,
   ALERT_MAX_SECONDS,
   ALERT_MIN_SECONDS,
   ALERT_UNTIL_DISMISSED_SECONDS,
@@ -138,4 +140,20 @@ test("only known actions are accepted", () => {
   assert.ok(isModerationAction("replay"));
   assert.ok(!isModerationAction("delete"));
   assert.ok(!isModerationAction(undefined));
+});
+
+test("board: the tier's pin is honoured, 0 means until dismissed (capped), tests are brief", () => {
+  const left = (pinSeconds: number, ageMs: number, isTest = false) => boardRemainingMs({ pinSeconds, ageMs, test: isTest });
+  assert.equal(left(300, 60_000), 240_000);
+  assert.equal(left(15, 15_000), 0);
+  assert.equal(left(15, 99_000), 0);
+  assert.equal(left(0, 0), 12 * 3600 * 1000);
+  assert.equal(left(0, 13 * 3600 * 1000), 0);
+  assert.equal(left(3600, 0, true), 60_000);
+  assert.equal(left(15, 0, true), 15_000);
+});
+
+test("inkOn: dark text on yellow only, white on every other tier", () => {
+  assert.equal(inkOn("#FFC400"), "#14171F");
+  for (const c of ["#2196F3", "#00B8D4", "#00C853", "#FF6D00", "#F50057", "#D50000", "#B71C1C", "junk"]) assert.equal(inkOn(c), "#fff");
 });

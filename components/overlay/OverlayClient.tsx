@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import AlertCard, { EXIT_MS } from "./AlertCard";
+import OverlayStage from "./OverlayStage";
+import { CONNECTING, startPolling, type Conn } from "./poll";
+import type { OverlayPosition } from "@/lib/overlay-options";
 import {
   type OverlayAlert,
   type PollResult,
@@ -19,14 +22,6 @@ import {
 // `preview` mode is for the dashboard: it shows what real overlays release but
 // never asks the server to release anything itself, plays no sound, and
 // reports connection state instead of staying invisible.
-
-export type OverlayPosition = "top" | "center" | "bottom";
-type Conn = "connecting" | "ok" | "retrying" | "unauthorized" | "unavailable";
-
-const STAGE_W = 1920;
-const STAGE_H = 1080;
-const POLL_MS = 2000;
-const MAX_BACKOFF_MS = 15_000;
 
 // ── sound ───────────────────────────────────────────────────────────────────
 // A synthesized chime: no audio asset to host, and higher tiers get a richer
@@ -69,46 +64,25 @@ export default function OverlayClient({
   preview = false,
   position = "top",
   sound = true,
+  min = 0,
   showStatus = false,
 }: {
   token: string;
   preview?: boolean;
   position?: OverlayPosition;
   sound?: boolean;
+  min?: number; // ₹; smaller chats don't get a full alert
   showStatus?: boolean;
 }) {
   const [current, setCurrent] = useState<OverlayAlert | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const [conn, setConn] = useState<Conn>("connecting");
-  const [connMsg, setConnMsg] = useState("");
-  const [scale, setScale] = useState(0);
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  // Fit the 1920×1080 stage into whatever box we're given (OBS source,
-  // browser window, dashboard preview), letterboxed.
-  useEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    const fit = () => setScale(Math.min(el.clientWidth / STAGE_W, el.clientHeight / STAGE_H));
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  const [conn, setConn] = useState<Conn>(CONNECTING);
 
   useEffect(() => {
-    if (!token) {
-      setConn("unauthorized");
-      setConnMsg("This overlay URL has no token");
-      return;
-    }
-
     let stopped = false;
     let queue: QueueState = EMPTY_QUEUE;
     let firstPoll = true;
     let showing = false;
-    let failures = 0;
-    let pollTimer: number | undefined;
     let endTimer: number | undefined;
     let exitTimer: number | undefined;
 
@@ -137,60 +111,27 @@ export default function OverlayClient({
       }, EXIT_MS);
     }
 
-    function schedule(ms: number) {
-      if (!stopped) pollTimer = window.setTimeout(poll, ms);
-    }
-
-    async function poll() {
-      try {
-        const res = await fetch("/api/overlay/poll", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Overlay-Token": token },
-          body: JSON.stringify({ want: preview ? 0 : wantFromServer(queue) }),
-          cache: "no-store",
-        });
-        if (stopped) return;
-        if (res.status === 401) {
-          setConn("unauthorized");
-          setConnMsg("Overlay token rejected — copy the overlay URL again from the dashboard");
-          schedule(10_000);
-          return;
-        }
-        if (!res.ok) {
-          const d = (await res.json().catch(() => ({}))) as { error?: string };
-          failures++;
-          setConn(res.status === 503 ? "unavailable" : "retrying");
-          setConnMsg(d.error || `Server answered ${res.status}`);
-          schedule(Math.min(MAX_BACKOFF_MS, POLL_MS * 2 ** failures));
-          return;
-        }
-        const data = (await res.json()) as PollResult;
-        failures = 0;
-        setConn("ok");
-        setConnMsg("");
-        const r = applyPoll(queue, data, firstPoll ? { maxAgeMs: FIRST_POLL_MAX_AGE_MS } : {});
+    const stopPolling = startPolling<PollResult>({
+      token,
+      body: () => ({ want: preview ? 0 : wantFromServer(queue) }),
+      onConn: setConn,
+      onData(data) {
+        // Too small for a full alert: still released, so still on the ticker/wall.
+        const alerts = min ? data.alerts.filter((x) => x.amount >= min * 100) : data.alerts;
+        const r = applyPoll(queue, { ...data, alerts }, firstPoll ? { maxAgeMs: FIRST_POLL_MAX_AGE_MS } : {});
         firstPoll = false;
         queue = r.state;
         if (r.dismissCurrent) endCurrent();
         showNext();
-        schedule(POLL_MS);
-      } catch {
-        if (stopped) return;
-        failures++;
-        setConn("retrying");
-        setConnMsg("Can't reach the server — retrying");
-        schedule(Math.min(MAX_BACKOFF_MS, POLL_MS * 2 ** failures));
-      }
-    }
-
-    void poll();
+      },
+    });
     return () => {
       stopped = true;
-      window.clearTimeout(pollTimer);
+      stopPolling();
       window.clearTimeout(endTimer);
       window.clearTimeout(exitTimer);
     };
-  }, [token, preview, sound]);
+  }, [token, preview, sound, min]);
 
   const anchor =
     position === "bottom"
@@ -199,75 +140,21 @@ export default function OverlayClient({
         ? { top: 0, bottom: 0, justifyContent: "center" }
         : { top: 64, justifyContent: "flex-start" };
 
-  // Misconfiguration is shown even on stream: an invisible overlay that never
-  // fires is worse than a visible "fix me". Transient blips stay invisible
-  // unless asked for (preview / ?debug=1).
-  const blocking = conn === "unauthorized" || conn === "unavailable";
-  const statusVisible = blocking || (showStatus && conn !== "ok");
-
   return (
-    <div ref={rootRef} style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
+    <OverlayStage conn={conn} showStatus={showStatus}>
       <div
         style={{
           position: "absolute",
-          left: "50%",
-          top: "50%",
-          width: STAGE_W,
-          height: STAGE_H,
-          marginLeft: -STAGE_W / 2,
-          marginTop: -STAGE_H / 2,
-          transform: `scale(${scale})`,
-          transformOrigin: "50% 50%",
-          visibility: scale ? "visible" : "hidden",
+          left: 0,
+          right: 0,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          ...anchor,
         }}
       >
-        <div
-          style={{
-            position: "absolute",
-            left: 0,
-            right: 0,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            ...anchor,
-          }}
-        >
-          {current && <AlertCard key={current.key} alert={current} leaving={leaving} />}
-        </div>
-
-        {statusVisible && (
-          <div
-            role="status"
-            style={{
-              position: "absolute",
-              left: "50%",
-              bottom: 40,
-              transform: "translateX(-50%)",
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              padding: "14px 22px",
-              borderRadius: 14,
-              background: "rgba(11,13,18,.88)",
-              border: `2px solid ${blocking ? "#FF5252" : "#FFC400"}`,
-              font: "600 24px/1.3 'Space Grotesk'",
-              color: "#F2F4F8",
-              maxWidth: 1500,
-            }}
-          >
-            <span
-              style={{
-                width: 14,
-                height: 14,
-                borderRadius: "50%",
-                flex: "none",
-                background: blocking ? "#FF5252" : "#FFC400",
-              }}
-            />
-            {connMsg || (conn === "connecting" ? "Connecting…" : "Overlay offline")}
-          </div>
-        )}
+        {current && <AlertCard key={current.key} alert={current} leaving={leaving} />}
       </div>
-    </div>
+    </OverlayStage>
   );
 }

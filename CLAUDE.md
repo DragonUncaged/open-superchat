@@ -155,6 +155,17 @@ Stale `created` superchats swept after 24h inside /api/orders.
   `lib/tiers.ts`, `lib/nav.ts` must stay import-free for that.
 - Post-login default is `/dashboard` (Earnings).
 
+## Overlay ticker / wall (done 2026-12-22)
+
+- `lib/overlay-options.ts` is the only place overlay URL params are parsed or built.
+- Boards poll the same route with `{board: true}` and get a **snapshot** of what is still pinned
+  (`pollBoard`), so skip / hide / refund need no `revoked` list. Real tier pins apply; "until
+  dismissed" is capped at 12h so last week's chats don't return.
+- **Boards don't consume the queue** unless `solo=1` (creator has no alert overlay). Otherwise a
+  ticker on every scene would use up alerts while the alert source is off.
+- `min=` (alert mode) is client-side: small chats are still released, so they reach the boards.
+- `components/overlay/poll.ts` + `OverlayStage.tsx` are shared by every mode.
+
 ## Earnings + history (done 2026-12-22)
 
 - **Earned = paid and not refunded, including `hidden`** (departure from technical-design §8):
@@ -173,6 +184,5 @@ Stale `created` superchats swept after 24h inside /api/orders.
 ## Next milestones (per §12 build order)
 
 5. Razorpay webhook for real (create in dashboard → tunnel → paste `RAZORPAY_WEBHOOK_SECRET`).
-6. Overlay ticker / wall modes (`?mode=`) using the real tier pin durations; TTS; overlay
-   settings UI (position, sound volume, min amount for a full alert).
+6. Overlay TTS and sound volume.
 7. Goals, setup wizard.

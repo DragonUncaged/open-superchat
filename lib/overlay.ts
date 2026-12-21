@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { sql, getProfile, getTiers } from "./db";
 import { DEFAULT_TIERS, clampMessage, tierForAmount, type Tier } from "./tiers";
-import type { OverlayAlert, PollResult } from "./alert";
+import { BOARD_MAX_SECONDS, boardRemainingMs, type BoardItem, type OverlayAlert, type PollResult } from "./alert";
 
 // OBS overlay delivery (technical-design.md §7, implemented as a pull queue).
 //
@@ -105,10 +105,19 @@ function toAlert(row: Row, tiers: Tier[]): OverlayAlert {
   };
 }
 
+// The oldest waiting rows, locked so that two overlays polling at the same
+// instant never block each other or release the same row twice.
+const nextApproved = (profileId: string, limit: number) => sql`
+  select id from superchats
+  where profile_id = ${profileId} and status = 'approved'
+  order by paid_at asc nulls last, created_at asc, id asc
+  limit ${limit}
+  for update skip locked
+`;
+
 // One statement, one round trip:
 //   1. release up to `release` waiting rows ('approved' → 'shown'), oldest
-//      payment first. SKIP LOCKED: two overlays polling at the same instant
-//      never block each other or release the same row twice;
+//      payment first;
 //   2. everything shown in the last 15 minutes. The last 30 seconds of it is
 //      what other overlays (and a just-reloaded one) still need to display;
 //      the rest is only inspected for take-downs;
@@ -127,13 +136,7 @@ export async function pollOverlay(release: number): Promise<PollResult | null> {
     with released as (
       update superchats s
       set status = 'shown', shown_at = now(), dismissed_at = null
-      where s.id in (
-        select id from superchats
-        where profile_id = ${profileId} and status = 'approved'
-        order by paid_at asc nulls last, created_at asc, id asc
-        limit ${limit}
-        for update skip locked
-      )
+      where s.id in (${nextApproved(profileId, limit)})
       returning s.id, s.sender_name, s.is_anonymous, s.message, s.amount, s.currency,
                 s.tier_name, s.tier_color, s.status, s.shown_at, s.dismissed_at
     )
@@ -172,6 +175,52 @@ export async function pollOverlay(release: number): Promise<PollResult | null> {
     alerts.set(alert.key, alert);
   }
   return { alerts: [...alerts.values()], revoked: [...revoked] };
+}
+
+// ── Board (ticker / wall) ───────────────────────────────────────────────────
+
+const BOARD_LIMIT = 40;
+
+// Everything still pinned, newest first. A snapshot, not a queue: a hidden,
+// skipped, refunded or expired chat is simply absent from the next one.
+//
+// Read-only unless `release`. A board normally sits next to an alert overlay;
+// if it consumed the queue, a ticker open on every scene would use up alerts
+// while the alert source is off. `release` is for creators with no alert
+// overlay (?solo=1), whose chats would otherwise stay 'approved' forever.
+export async function pollBoard(release: boolean): Promise<{ items: BoardItem[] } | null> {
+  const ctx = await overlayContext();
+  if (!ctx) return null;
+  const { profileId, tiers } = ctx;
+  if (release) {
+    await sql`
+      update superchats set status = 'shown', shown_at = now(), dismissed_at = null
+      where id in (${nextApproved(profileId, 5)})
+    `;
+  }
+  const rows = await sql<Row[]>`
+    select id, sender_name, is_anonymous, message, amount, currency, tier_name, tier_color,
+           status, shown_at, dismissed_at, true as fresh, false as is_test,
+           (extract(epoch from now() - shown_at) * 1000)::float8 as age_ms
+    from superchats
+    where profile_id = ${profileId} and status = 'shown' and dismissed_at is null
+      and shown_at > now() - make_interval(secs => ${BOARD_MAX_SECONDS})
+    union all
+    select id, sender_name, false, message, amount, currency, tier_name, tier_color,
+           'shown', created_at, null::timestamptz, true, true,
+           (extract(epoch from now() - created_at) * 1000)::float8
+    from overlay_test_alerts
+    where profile_id = ${profileId} and created_at > now() - interval '1 minute'
+    order by shown_at desc, id desc
+  `;
+  const items = rows
+    .map((row) => {
+      const alert = toAlert(row, tiers);
+      return { ...alert, remainingMs: boardRemainingMs(alert) };
+    })
+    .filter((i) => i.remainingMs > 0)
+    .slice(0, BOARD_LIMIT);
+  return { items };
 }
 
 // ── Test alerts ─────────────────────────────────────────────────────────────

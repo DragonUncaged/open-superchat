@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   overlayToken,
   checkOverlayToken,
+  pollBoard,
   pollOverlay,
   isMissingSchema,
   MIGRATION_HINT,
@@ -23,10 +24,9 @@ const NO_STORE = { "Cache-Control": "no-store" };
 // cross-site page cannot set without already knowing it. There is no ambient
 // cookie to ride on.
 export async function POST(req: Request) {
-  // Two OBS scenes and a dashboard preview polling every two seconds is ~90 a
-  // minute; this leaves headroom while still making token guessing pointless
-  // (a 48-hex-char token at 240 tries a minute).
-  if (!rateLimit(`overlay:${clientIp(req)}`, 240, 60_000)) {
+  // Each open overlay polls ~30 times a minute, and alert + ticker + wall in two
+  // scenes plus a preview is seven of them. Still hopeless for token guessing.
+  if (!rateLimit(`overlay:${clientIp(req)}`, 480, 60_000)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: NO_STORE });
   }
   if (!overlayToken()) {
@@ -39,12 +39,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid overlay token" }, { status: 401, headers: NO_STORE });
   }
 
-  const parsed = await readJsonBody<{ want?: unknown }>(req, 1024);
+  const parsed = await readJsonBody<{ want?: unknown; board?: unknown }>(req, 1024);
   if (!parsed.ok) return bodyErrorResponse(parsed.reason);
   const want = Number.isInteger(parsed.body?.want) ? (parsed.body.want as number) : 0;
 
   try {
-    const result = await pollOverlay(want);
+    const result = parsed.body?.board === true ? await pollBoard(want > 0) : await pollOverlay(want);
     if (!result) {
       return NextResponse.json(
         { error: "No creator profile configured" },

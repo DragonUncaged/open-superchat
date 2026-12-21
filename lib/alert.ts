@@ -26,6 +26,27 @@ export type PollResult = {
   revoked: string[];
 };
 
+// Ticker / wall item: here the tier's real pin time applies.
+export type BoardItem = OverlayAlert & { remainingMs: number };
+
+// "Until dismissed" still ends with the stream: without a cap, a Deep Red chat
+// from last week would reappear on today's wall.
+export const BOARD_MAX_SECONDS = 12 * 3600;
+export const BOARD_TEST_SECONDS = 60; // test alerts don't linger
+
+export function boardRemainingMs(a: Pick<OverlayAlert, "pinSeconds" | "ageMs" | "test">): number {
+  const pin = a.pinSeconds > 0 ? Math.min(a.pinSeconds, BOARD_MAX_SECONDS) : BOARD_MAX_SECONDS;
+  return Math.max(0, (a.test ? Math.min(pin, BOARD_TEST_SECONDS) : pin) * 1000 - a.ageMs);
+}
+
+// Text colour for a solid tier fill: white, except on light fills (Yellow).
+export function inkOn(hex: string): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!m) return "#fff";
+  const [r, g, b] = m.slice(1).map((h) => (parseInt(h, 16) / 255) ** 2.2);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5 ? "#14171F" : "#fff";
+}
+
 // How long a full-screen alert stays up.
 //
 // The tier ladder's pin runs from 15 seconds to an hour to "until dismissed".

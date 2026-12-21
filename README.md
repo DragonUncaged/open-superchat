@@ -43,6 +43,8 @@ Built with **Next.js (App Router) + TypeScript**, **Supabase** (Postgres + Auth 
 - **Earnings** (`/dashboard`) — today / week / month / all time: earned, net after Razorpay fees,
   change vs the same point of the previous period, chart, tier breakdown, top supporters.
 - **History** (`/dashboard/history`) — every paid Super Chat, filter and search, **CSV export**.
+- **Ticker and wall overlays** (`&mode=ticker`, `&mode=wall`) — recent Super Chats pinned for
+  their tier's full time, next to the alert overlay or instead of it.
 - **Live feed + moderation** (`/dashboard/feed`) — incoming Super Chats, a "held for approval"
   section, Approve / Skip / Hide / Replay (hiding an alert takes it off stream within ~2s),
   copy-overlay-URL, **fire a test Super Chat** and a live preview of the overlay.
@@ -50,7 +52,7 @@ Built with **Next.js (App Router) + TypeScript**, **Supabase** (Postgres + Auth 
   (auto-show / approve first / hold below ₹X), **dashboard access manager** (add/remove members,
   choose role, last-admin lockout protection), data retention, connection status.
 
-Not built yet (next milestones): setup wizard, overlay ticker/wall modes, goals.
+Not built yet (next milestones): setup wizard, goals, text-to-speech.
 
 ## The tier ladder
 
@@ -131,8 +133,8 @@ npm run dev
   **First time? Set a password** (only allowlisted emails can create an account).
   If Supabase's *Confirm email* is on (default), click the link it emails you, then sign in.
 - Overlay: **Live feed → Copy overlay URL**, then in OBS add a *Browser Source* with that URL at
-  1920×1080. Optional query params: `&position=top|center|bottom`, `&sound=0`, `&debug=1`
-  (shows connection problems on screen). Hit **Fire a test alert** to check it end to end.
+  1920×1080. Pick the mode, position, sound and minimum alert
+  amount there before copying; `&debug=1` also shows connection problems on screen. Hit **Fire a test alert** to check it end to end.
 - Tests: `npm test` (unit tests for the tier ladder, overlay queue and redirect rules; needs
   Node 22.18+ for built-in TypeScript support).
 
