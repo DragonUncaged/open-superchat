@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_NEXT, safeNextPath } from "./nav.ts";
+import { DEFAULT_NEXT, publicOrigin, safeNextPath } from "./nav.ts";
 
 test("same-origin paths pass through", () => {
   assert.equal(safeNextPath("/dashboard/feed"), "/dashboard/feed");
@@ -21,4 +21,14 @@ test("missing values fall back", () => {
   assert.equal(safeNextPath(null), DEFAULT_NEXT);
   assert.equal(safeNextPath(""), DEFAULT_NEXT);
   assert.equal(safeNextPath(undefined, "/login"), "/login");
+});
+
+test("redirects go to the address the visitor used, not the server's own", () => {
+  const at = (h: Record<string, string>, trust = true) =>
+    publicOrigin({ url: "https://localhost:3000/dashboard", headers: new Headers(h) }, trust);
+  assert.equal(at({ host: "internal:3000", "x-forwarded-host": "tips.example.com", "x-forwarded-proto": "https" }), "https://tips.example.com");
+  assert.equal(at({ host: "tips.example.com", "x-forwarded-proto": "https,http" }), "https://tips.example.com");
+  assert.equal(at({ host: "tips.example.com", "x-forwarded-host": "evil.example" }, false), "https://tips.example.com");
+  assert.equal(at({ host: "not a host" }), "https://localhost:3000");
+  assert.equal(at({}), "https://localhost:3000");
 });

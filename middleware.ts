@@ -1,17 +1,19 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { publicOrigin } from "@/lib/nav";
 
 // Session refresh + first gate for /dashboard (§9.2). This is UX only — the
 // dashboard layout re-checks the allowlist server-side, and RLS is the real
 // guard on data.
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
+  const login = new URL("/login", publicOrigin(request, process.env.TRUST_PROXY !== "false"));
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) {
     // Auth not configured — refuse the dashboard rather than serve it open.
-    return NextResponse.redirect(new URL("/login", request.url));
+    return NextResponse.redirect(login);
   }
 
   const supabase = createServerClient(url, key, {
@@ -34,7 +36,6 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    const login = new URL("/login", request.url);
     login.searchParams.set("next", request.nextUrl.pathname);
     return NextResponse.redirect(login);
   }

@@ -26,3 +26,22 @@ export function safeNextPath(
   if (/[\x00-\x1F\x7F]/.test(value)) return fallback;
   return value;
 }
+
+// The origin the visitor typed. Not `req.url`: under `next start` that is the
+// server's own idea of itself (https://localhost:3000 behind a TLS proxy), and a
+// redirect built on it sends the visitor to their own machine.
+export function publicOrigin(
+  req: { url: string; headers: { get(name: string): string | null } },
+  trustProxy: boolean
+): string {
+  const own = new URL(req.url);
+  const forwarded = (name: string) => (trustProxy ? req.headers.get(name)?.split(",")[0].trim() : "") || "";
+  const host = forwarded("x-forwarded-host") || req.headers.get("host") || own.host;
+  const proto = forwarded("x-forwarded-proto") || own.protocol.replace(":", "");
+  try {
+    const { origin, host: parsed } = new URL(`${proto === "https" ? "https" : "http"}://${host}`);
+    return parsed ? origin : own.origin;
+  } catch {
+    return own.origin;
+  }
+}
