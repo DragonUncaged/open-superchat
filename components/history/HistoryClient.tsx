@@ -26,7 +26,7 @@ const th: CSSProperties = { textAlign: "left", padding: "8px 10px", font: "600 1
 const td: CSSProperties = { padding: "11px 10px", borderTop: "1px solid #20242E", verticalAlign: "top" };
 
 export default function HistoryClient() {
-  const { demo, fetch } = useDashboard();
+  const { demo, creatorId, fetch } = useDashboard();
   const [range, setRange] = useState<Range>("all");
   const [status, setStatus] = useState("");
   const [typed, setTyped] = useState("");
@@ -83,7 +83,7 @@ export default function HistoryClient() {
             {HISTORY_STATUSES.map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
           </select>
           <input type="search" aria-label="Search" placeholder="Name, message or payment ID" maxLength={100} value={typed} onChange={(e) => setTyped(e.target.value)} style={{ ...control, flex: "1 1 200px" }} />
-          {!demo && <a href={`/api/history/export?${filter}`} download style={{ ...segment(true), textDecoration: "none", padding: "11px 14px" }}>Export CSV</a>}
+          {!demo && <a href={`/api/history/export?${filter}&creator=${creatorId ?? ""}`} download style={{ ...segment(true), textDecoration: "none", padding: "11px 14px" }}>Export CSV</a>}
         </div>
         {error && <div style={errorBox}>{error}</div>}
         <section style={{ ...card, padding: 10, overflowX: "auto", opacity: busy && rows ? 0.6 : 1 }}>

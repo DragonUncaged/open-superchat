@@ -1,17 +1,16 @@
 import { NextResponse } from "next/server";
-import { sql, getProfile } from "@/lib/db";
-import { getSessionAdmin } from "@/lib/auth";
+import { sql, type ProfileRow } from "@/lib/db";
+import { changeHandle } from "@/lib/creators";
+import { dashboardAccess } from "@/lib/access";
 import { razorpayConfigured } from "@/lib/razorpay";
 import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
 import { readJsonBody, bodyErrorResponse } from "@/lib/body";
 import { handleProblem, normalizeHandle } from "@/lib/handle";
 import { platformMode } from "@/lib/mode";
+import { cleanText } from "@/lib/text";
 
-function sanitizeText(s: unknown, max: number): string {
-  if (typeof s !== "string") return "";
-  // eslint-disable-next-line no-control-regex
-  return s.replace(/[\x00-\x08\x0B-\x1F\x7F]/g, "").trim().slice(0, max);
-}
+// The account id is nobody's business but the server's.
+const forDashboard = ({ user_id: _, ...profile }: ProfileRow) => profile;
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +18,8 @@ export const dynamic = "force-dynamic";
 // Setup status for the Settings → Connections card. Members only: the public
 // /api/health deliberately returns nothing but { ok }. Booleans, plus the
 // Razorpay *publishable* key id, which every tip-page visitor already receives
-// from /api/orders. No secret leaves the server.
+// from /api/orders. No secret leaves the server. The environment's keys are the
+// home creator's, so nobody else is told about them.
 function connections() {
   const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || null;
   return {
@@ -35,28 +35,24 @@ function connections() {
   };
 }
 
-export async function GET() {
-  const me = await getSessionAdmin();
-  if (!me) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
-  const profile = await getProfile();
-  if (!profile) {
-    return NextResponse.json(
-      { error: "No profile", connections: connections(), platform: platformMode() },
-      { status: 404 }
-    );
-  }
-  return NextResponse.json({ profile, connections: connections(), platform: platformMode() });
+export async function GET(req: Request) {
+  const access = await dashboardAccess(req);
+  if (!access.ok) return access.response;
+  const { profile, home } = access;
+  return NextResponse.json({
+    profile: forDashboard(profile),
+    connections: home ? connections() : null,
+    platform: platformMode(),
+  });
 }
 
 export async function POST(req: Request) {
   if (!validateCsrfOrigin(req)) {
     return csrfErrorResponse();
   }
-  const me = await getSessionAdmin();
-  if (!me) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
-  if (me.role !== "admin") {
-    return NextResponse.json({ error: "View-only access — ask an admin" }, { status: 403 });
-  }
+  const access = await dashboardAccess(req, "admin");
+  if (!access.ok) return access.response;
+  const { profile } = access;
   const parsed = await readJsonBody<{
     display_name?: unknown;
     handle?: unknown;
@@ -73,27 +69,25 @@ export async function POST(req: Request) {
   if (!parsed.ok) return bodyErrorResponse(parsed.reason);
   const body = parsed.body ?? ({} as typeof parsed.body);
 
-  const profile = await getProfile();
-  if (!profile) return NextResponse.json({ error: "No profile" }, { status: 404 });
 
   const displayName =
     typeof body.display_name === "string" && body.display_name.trim()
-      ? sanitizeText(body.display_name, 60)
+      ? cleanText(body.display_name, 60)
       : profile.display_name;
 
   // Only checked when it changes, so a username from before these rules can't
   // block saving the rest of the form.
-  let handle = profile.handle;
+  let newHandle: string | null = null;
   if (platformMode() && typeof body.handle === "string") {
     const wanted = normalizeHandle(body.handle);
     if (wanted !== profile.handle) {
       const problem = handleProblem(wanted);
       if (problem) return NextResponse.json({ error: problem }, { status: 400 });
-      handle = wanted;
+      newHandle = wanted;
     }
   }
   const tagline =
-    typeof body.tagline === "string" ? sanitizeText(body.tagline, 160) : profile.tagline;
+    typeof body.tagline === "string" ? cleanText(body.tagline, 160) : profile.tagline;
   const isLive = typeof body.is_live === "boolean" ? body.is_live : profile.is_live;
 
   let presets = profile.preset_amounts;
@@ -169,12 +163,11 @@ export async function POST(req: Request) {
       ? (body.retention_days as number)
       : profile.retention_days;
 
-  let updated;
-  try {
-    [updated] = await sql`
+  const updated = await sql.begin(async (tx) => {
+    if (newHandle && !(await changeHandle(tx, profile, newHandle))) return null;
+    const [row] = await tx<ProfileRow[]>`
       update profiles
       set display_name = ${displayName},
-          handle = ${handle},
           tagline = ${tagline},
           is_live = ${isLive ?? false},
           preset_amounts = ${presets},
@@ -187,13 +180,8 @@ export async function POST(req: Request) {
       where id = ${profile.id}
       returning *
     `;
-  } catch (e) {
-    // profiles.handle is unique: the constraint decides, so two creators saving
-    // the same name at the same moment can't both get it.
-    if ((e as { code?: unknown } | null)?.code === "23505") {
-      return NextResponse.json({ error: "That username is taken" }, { status: 409 });
-    }
-    throw e;
-  }
-  return NextResponse.json({ profile: updated });
+    return row;
+  });
+  if (!updated) return NextResponse.json({ error: "That username is taken" }, { status: 409 });
+  return NextResponse.json({ profile: forDashboard(updated) });
 }

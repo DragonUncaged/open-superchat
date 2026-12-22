@@ -375,7 +375,7 @@ export function demoRequest(s: DemoState, method: string, url: string, body: Rec
       return { status: 200, body: { ok: true, item: feedRow(chat) }, changed: true };
     }
     case "GET /api/overlay/url":
-      return { status: 200, body: { configured: true, token: "demo", path: null, hint: null } };
+      return { status: 200, body: { token: "demo", path: "/overlay", resettable: false } };
     case "POST /api/overlay/poll": {
       const { data, changed } = poll(s, body, now);
       return { status: 200, body: data, changed };

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
+import { useRouter } from "next/navigation";
 import { useDashboard } from "@/components/dashboard/api";
 import DashboardHeader from "@/components/dashboard/DashboardHeader";
 import { formatINR } from "@/lib/tiers";
@@ -112,7 +113,8 @@ function RoleChip({ role }: { role: string }) {
 }
 
 export default function SettingsClient() {
-  const { fetch } = useDashboard();
+  const { fetch, accepting } = useDashboard();
+  const router = useRouter();
 
   const [me, setMe] = useState<Me | null>(null);
   const [admins, setAdmins] = useState<Admin[]>([]);
@@ -161,10 +163,8 @@ export default function SettingsClient() {
     fetch("/api/settings")
       .then(async (r) => {
         if (r.status === 401) return {};
-        // 200 and 404 (no profile row yet) both carry `connections`; anything
-        // without it means the DB read failed.
         const d = await r.json().catch(() => null);
-        if (!d?.connections) throw new Error(String(r.status));
+        if (!d?.profile) throw new Error(String(r.status));
         return d;
       })
       .then((d) => {
@@ -247,6 +247,7 @@ export default function SettingsClient() {
         setProfile(d.profile);
         setHandle(d.profile.handle ?? "");
       }
+      router.refresh(); // the header's name and tip-page link come from the server
       setSaveState("saved");
       setTimeout(() => setSaveState("idle"), 1800);
     } catch (e) {
@@ -331,7 +332,7 @@ export default function SettingsClient() {
               <span style={{ font: "400 12px/1.5 'Space Grotesk'", color: usernameProblem ? "#FF7B7B" : "#8A93A5" }}>
                 {usernameProblem ??
                   (wantedHandle !== (profile?.handle ?? "")
-                    ? `Your link becomes ${origin}/${wantedHandle}/tip. The old one stops working.`
+                    ? `Your link becomes ${origin}/${wantedHandle}/tip. The old one will lead there too.`
                     : `Your tip page: ${origin}/${wantedHandle}/tip`)}
               </span>
             </div>
@@ -419,8 +420,9 @@ export default function SettingsClient() {
             <div>
               <div style={sectionTitle}>Dashboard access</div>
               <div style={sectionSub}>
-                Allowlist of people who can sign in here. <strong>Admin</strong> = full control,{" "}
-                <strong>View only</strong> = can look, can&apos;t change anything. No public signup exists.
+                People who can open this dashboard. <strong>Admin</strong> = full control,{" "}
+                <strong>View only</strong> = can look, can&apos;t change anything. They sign in with the email you add.
+                When you remove an admin, reset the overlay link in Live feed too: they may have a copy.
               </div>
             </div>
             <span style={{ font: "600 10.5px/1 'JetBrains Mono'", color: "#545C6B" }}>
@@ -762,7 +764,8 @@ export default function SettingsClient() {
           </div>
         </section>
 
-        {/* Razorpay / connections */}
+        {/* Razorpay / connections: the server's own keys, so only for the creator they belong to */}
+        {accepting && (
         <section style={card}>
           <div>
             <div style={sectionTitle}>Connections</div>
@@ -802,6 +805,7 @@ export default function SettingsClient() {
             </div>
           </div>
         </section>
+        )}
       </div>
     </div>
   );

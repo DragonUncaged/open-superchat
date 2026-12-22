@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import TipPage from "@/components/tip/TipPage";
 import { creatorByHandle } from "@/lib/creators";
-import { normalizeHandle } from "@/lib/handle";
 import { tipPageProps } from "@/lib/tip-page";
 import { platformMode } from "@/lib/mode";
 
@@ -38,7 +37,8 @@ export default async function CreatorTip({ params }: Props) {
   const raw = decode((await params).handle);
   const creator = await load(raw);
   if (!creator) notFound();
-  const canonical = normalizeHandle(raw);
+  // Capitals, "@", or a username they have since changed.
+  const canonical = creator.profile.handle;
   if (raw !== canonical) redirect(`/${canonical}/tip`);
   return <TipPage {...await tipPageProps(creator)} />;
 }

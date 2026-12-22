@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CSSProperties, ReactNode } from "react";
 import { createSupabaseBrowser } from "@/lib/supabase/client";
-import { useDashboard } from "./api";
+import { rememberCreator, useDashboard } from "./api";
 
 export type Me = { email: string; role: "admin" | "viewer" };
 
@@ -40,12 +40,18 @@ export default function DashboardHeader({
   actions?: ReactNode;
 }) {
   const router = useRouter();
-  const { base, demo, tipHref } = useDashboard();
+  const { base, demo, tipHref, creatorId, creators, canStart, accepting } = useDashboard();
 
   async function signOut() {
     await createSupabaseBrowser().auth.signOut();
     router.push("/login");
     router.refresh();
+  }
+
+  // A full load, not a client navigation: every screen's state belongs to one creator.
+  function open(id: string) {
+    if (id !== "new") rememberCreator(id);
+    window.location.href = id === "new" ? "/start" : base;
   }
 
   return (
@@ -58,6 +64,17 @@ export default function DashboardHeader({
           <h1 style={{ font: "700 26px/1.2 'Space Grotesk'", letterSpacing: "-0.01em", margin: "8px 0 0" }}>{title}</h1>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          {(creators.length > 1 || canStart) && (
+            <select
+              aria-label="Dashboard"
+              value={creatorId ?? ""}
+              onChange={(e) => open(e.target.value)}
+              style={{ ...ghostBtn, color: "#F2F4F8", maxWidth: 220 }}
+            >
+              {creators.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {canStart && <option value="new">Create your own page…</option>}
+            </select>
+          )}
           {me && (
             <span style={{ font: "500 11.5px/1 'JetBrains Mono'", color: "#545C6B" }}>
               {me.email} · {me.role}
@@ -98,6 +115,11 @@ export default function DashboardHeader({
           );
         })}
       </nav>
+      {!accepting && (
+        <div style={{ font: "500 13px/1.5 'Space Grotesk'", color: "#C6CCD8", background: "#1C2029", border: "1px solid #2F3542", borderRadius: 12, padding: "11px 14px" }}>
+          This page can&apos;t take payments yet. Connecting your own Razorpay account is coming next; everything else is ready to set up.
+        </div>
+      )}
     </div>
   );
 }

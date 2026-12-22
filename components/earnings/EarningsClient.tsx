@@ -51,7 +51,7 @@ function feeNote(s: Stats): string {
 }
 
 export default function EarningsClient() {
-  const { base, tipHref, fetch } = useDashboard();
+  const { base, tipHref, accepting, fetch } = useDashboard();
   const [range, setRange] = useState<Range>("month");
   const [stats, setStats] = useState<(Stats & { me: Me }) | null>(null);
   const [error, setError] = useState("");
@@ -147,9 +147,11 @@ export default function EarningsClient() {
             {t.count === 0 ? (
               <section style={{ ...card, alignItems: "center", padding: "44px 20px", textAlign: "center" }}>
                 <div style={sectionTitle}>{shown === "all" ? "No Super Chats yet" : `Nothing earned ${RANGE_LABELS[shown].toLowerCase()} yet`}</div>
-                <div style={sectionSub}>
-                  Share your <a href={tipHref} target="_blank" rel="noopener" style={{ color: "#DDE2EB" }}>tip page</a> on stream. Payments show up here within seconds.
-                </div>
+                {accepting && (
+                  <div style={sectionSub}>
+                    Share your <a href={tipHref} target="_blank" rel="noopener" style={{ color: "#DDE2EB" }}>tip page</a> on stream. Payments show up here within seconds.
+                  </div>
+                )}
               </section>
             ) : (
               <>

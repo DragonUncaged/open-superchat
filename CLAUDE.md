@@ -28,16 +28,14 @@ match the design 1:1) · `postgres` (postgres.js) for server-side DB access · `
   self-hoster who ran the migrations granted that address dashboard admin on their own
   deployment — a backdoor, since the allowlist gates signup, the dashboard and all RLS.
   The seed is gone; `0006_drop_seeded_admin.sql` removes it from existing installs (skipped
-  when it is the only admin, so it can't lock anyone out). A fresh install therefore has an
-  **empty** allowlist and nobody can sign up: `BOOTSTRAP_ADMIN_EMAIL` claims the instance
-  once, honoured only while `admins` is empty (`insert … where not exists`, so it's atomic
-  and inert forever after). Never put an identity in a migration.
+  when it is the only admin, so it can't lock anyone out). A fresh install therefore has **no**
+  members and nobody can sign up: `BOOTSTRAP_ADMIN_EMAIL` claims the home creator once, honoured
+  only while that creator has no members (`insert … where not exists`, so it's atomic and inert
+  afterwards). Never put an identity in a migration.
 - **README screenshots** are taken from a local database with `@example.com` accounts and a
   placeholder Razorpay key. Never screenshot the real dashboard for docs.
-- **Admin allowlist**: `admins` table + RLS policies key off `auth.jwt()->>'email'`.
-  Settings page manages it via `/api/admins` (last-admin delete is blocked). **No auth yet** —
-  dashboard/API are open until the auth milestone (middleware + Supabase Auth). Do not deploy
-  publicly before that.
+- **Access**: per creator, in `members` (see "Creators, members, sign-up"). `admins` is a leftover
+  that nothing reads.
 - **CSP**: lives in `next.config.ts`. `script-src` MUST keep `'unsafe-inline'` — the App
   Router streams its RSC payload through inline `self.__next_f.push(...)` tags, so a
   nonce-less `script-src 'self'` blocks hydration and the tip page renders but is dead.
@@ -95,11 +93,10 @@ Checkout auto-surfaces UPI once enabled (§15). Test VPAs: `success@razorpay` / 
 ## Auth (done 2026-07-07)
 
 Supabase Auth (publishable key `sb_publishable_...` in .env.local) + `@supabase/ssr`.
-Three layers: `middleware.ts` (session gate for /dashboard) → `app/dashboard/layout.tsx`
-(server-side allowlist check via `lib/auth.ts getSessionAdmin()`, renders AccessDenied) →
-RLS (0002: members read, role='admin' writes). Signup is allowlist-gated server-side in
+`middleware.ts` (session gate for /dashboard and /start) → `app/dashboard/layout.tsx` → every API
+through `lib/access.ts`. Unless `CREATOR_SIGNUP` is on, signup is members-only, checked in
 `/api/auth/signup` BEFORE account creation; magic links use `shouldCreateUser: false`.
-Roles: admins.role ∈ admin|viewer; APIs enforce viewer read-only; last-admin delete blocked.
+Roles: members.role ∈ admin|viewer; APIs enforce viewer read-only; last-admin delete blocked.
 The first account was email-confirmed via SQL (`auth.users.email_confirmed_at`)
 because project "Confirm email" is ON; future members confirm via the emailed link.
 Stale `created` superchats swept after 24h inside /api/orders.
@@ -151,8 +148,9 @@ Stale `created` superchats swept after 24h inside /api/orders.
   switch by default); `ageMs` comes from the DB clock, not the browser's.
 - **Test alerts** live in `overlay_test_alerts` (deleted after 1h), never in `superchats`, so
   earnings/history/retention never need an `is_test` filter.
-- **Token**: `OVERLAY_TOKEN` < 24 chars ⇒ overlay disabled (503). Compared via sha256 +
-  timingSafeEqual. Sent as a header (not query) by the overlay page; only the page URL has it.
+- **Token**: names the creator as well as proving access (`overlayContext(token)`). Generated per
+  creator into `creator_secrets`; a 24+ char `OVERLAY_TOKEN` wins for the home creator. Contexts are
+  cached 20s per instance, so a reset link dies within that. Sent as a header (not query) by the overlay page; only the page URL has it.
   `/api/overlay/url` is admin-only (holders can release alerts).
 - **Moderation** transitions live in `lib/alert.ts MODERATION_FROM`; `/api/moderate` checks
   them inside the UPDATE (race-safe, 409 on mismatch); the feed offers buttons from the same
@@ -190,13 +188,13 @@ Stale `created` superchats swept after 24h inside /api/orders.
 - CSV cells go through `csvCell()` (formula injection: names and messages are strangers' text).
 - `lib/report.ts` is pure and import-free (unit-tested); SQL is in `lib/stats.ts`, `lib/history.ts`.
 
-## One creator or many (step 1 of 3 done 2026-12-22)
+## One creator or many (steps 1 and 2 of 3 done 2026-12-22)
 
 - `PLATFORM_MODE=true` ⇒ tip pages at `/<username>/tip`, `/tip` redirects to the home creator.
   Unset (default) ⇒ self-hosted: `/tip` only, `/<username>/…` is a 404, usernames are ignored.
   Read at request time (`lib/mode.ts`), never `NEXT_PUBLIC_*`.
-- **Home creator** = oldest profile = `getProfile()`. `admins`, the dashboard, `OVERLAY_TOKEN` and
-  the env Razorpay keys all belong to it. Public code must not call `getProfile()`: use
+- **Home creator** = oldest profile = `getProfile()`. `OVERLAY_TOKEN` and the env Razorpay
+  keys belong to it. Dashboard code gets its creator from `dashboardAccess()`, never `getProfile()`. Public code must not call `getProfile()`: use
   `lib/creators.ts`, and read moderation rules from the row's own profile (verify + webhook do).
 - **Money guard**: `acceptsPayments()` is true only for the home creator, and `/api/orders`
   refuses others *before* calling Razorpay, because the env keys would pay the wrong person.
@@ -206,9 +204,25 @@ Stale `created` superchats swept after 24h inside /api/orders.
 - An unknown username is a 404, never the generic "Creator" fallback or the home creator.
 - `lib/handle.ts` owns username rules. A test fails if a new top-level route isn't reserved.
 - Only the home creator gets the ✓ badge; a tick on everyone would vouch for impersonators.
-- **Step 2 must fix before signup opens**: RLS and `admins` are instance-wide, so any member could
-  read every creator's rows through the Data API; the overlay token and its context cache are
-  instance-wide; a released username can be claimed by someone else (old links then lead to them).
+
+## Creators, members, sign-up (step 2, done 2026-12-22)
+
+- `dashboardAccess(req, "viewer"|"admin")` is the only gate for dashboard APIs. Use its `profile.id`
+  in **every** query; ids from the client only ever pick among the caller's memberships.
+- The tab says which dashboard it shows (`X-Creator-Id`, added by `DashboardProvider`'s fetch;
+  `?creator=` on the CSV link). The `osc-creator` cookie only picks what a fresh load opens.
+- **RLS has no policies on purpose**: the Data API gets nothing. Don't add member policies back. A
+  member who can write `profiles.created_at` could become the home creator, whom the env keys pay.
+- Never put a secret on `profiles` (view-only members receive that row): use `creator_secrets`.
+- `old_handles`: a renamed creator's last 3 usernames still lead to them and can't be claimed.
+  Username changes and page creation share one advisory lock (`lib/creators.ts`).
+- Membership is by **confirmed** email; `profiles.user_id` marks the account that made the page (null
+  for home). A co-admin can still remove that account from its own page: decide before step 3 puts
+  money behind it.
+- `CREATOR_SIGNUP=true` opens account + page creation (`/start`). Keep it off until step 3, and until
+  Supabase has custom SMTP (the built-in mailer only reaches the project's own team) and
+  `<site>/**` in its redirect allow list.
+- Migration first, then code: the previous version runs fine on 0008; this one needs it (503 without).
 
 ## Public demo (done 2026-12-22)
 
@@ -226,8 +240,7 @@ Stale `created` superchats swept after 24h inside /api/orders.
 
 ## Next milestones (per §12 build order)
 
-0. Platform step 2: creator signup, per-creator members + RLS, dashboard and overlay token.
-   Platform step 3: each creator connects their own Razorpay (keys encrypted at rest).
+0. Platform step 3: each creator connects their own Razorpay (keys encrypted at rest).
 
 5. Razorpay webhook for real (create in dashboard → tunnel → paste `RAZORPAY_WEBHOOK_SECRET`).
 6. Overlay TTS and sound volume.

@@ -1,30 +1,24 @@
 import { NextResponse } from "next/server";
-import { getSessionAdmin } from "@/lib/auth";
-import { fireTestAlert, isMissingSchema, MIGRATION_HINT } from "@/lib/overlay";
+import { dashboardAccess } from "@/lib/access";
+import { isMissingSchema } from "@/lib/db";
+import { fireTestAlert, MIGRATION_HINT } from "@/lib/overlay";
 import { MAX_AMOUNT } from "@/lib/tiers";
 import { rateLimit } from "@/lib/ratelimit";
+import { cleanText } from "@/lib/text";
 import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
 import { readJsonBody, bodyErrorResponse } from "@/lib/body";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function sanitize(s: unknown, max: number): string {
-  if (typeof s !== "string") return "";
-  // eslint-disable-next-line no-control-regex
-  return s.replace(/[\x00-\x08\x0B-\x1F\x7F]/g, "").trim().slice(0, max);
-}
-
 // "Fire test Super Chat" (design.md §4.5). Lands on every open overlay for
 // ~30 seconds without touching `superchats`, so it never shows up in earnings,
 // history or retention counts.
 export async function POST(req: Request) {
   if (!validateCsrfOrigin(req)) return csrfErrorResponse();
-  const me = await getSessionAdmin();
-  if (!me) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
-  if (me.role !== "admin") {
-    return NextResponse.json({ error: "View-only access — ask an admin" }, { status: 403 });
-  }
+  const access = await dashboardAccess(req, "admin");
+  if (!access.ok) return access.response;
+  const { me, profile } = access;
   // Keyed on the signed-in admin, not the (spoofable) client IP.
   if (!rateLimit(`test-alert:${me.email}`, 10, 60_000)) {
     return NextResponse.json({ error: "Easy — 10 test alerts a minute" }, { status: 429 });
@@ -40,12 +34,11 @@ export async function POST(req: Request) {
   }
 
   try {
-    const alert = await fireTestAlert({
+    const alert = await fireTestAlert(profile, {
       amount,
-      message: sanitize(body.message, 400),
-      name: sanitize(body.name, 60) || null,
+      message: cleanText(body.message, 400),
+      name: cleanText(body.name, 60) || null,
     });
-    if (!alert) return NextResponse.json({ error: "No creator profile configured" }, { status: 503 });
     return NextResponse.json({ ok: true, alert });
   } catch (e) {
     if (isMissingSchema(e)) return NextResponse.json({ error: MIGRATION_HINT }, { status: 503 });

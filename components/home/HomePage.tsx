@@ -7,30 +7,31 @@ import { DEFAULT_TIERS, formatINR } from "@/lib/tiers";
 const cell: CSSProperties = { font: "500 13px/1 'JetBrains Mono'", color: "#9AA3B2", textAlign: "right" };
 const head: CSSProperties = { font: "500 11.5px/1 'Space Grotesk'", color: "#8A93A5", textAlign: "right" };
 
+const navLink: CSSProperties = {
+  font: "600 13px/1 'Space Grotesk'",
+  color: "#DDE2EB",
+  textDecoration: "none",
+  border: "1px solid #2F3542",
+  borderRadius: 10,
+  padding: 11,
+  whiteSpace: "nowrap",
+};
+
 // The platform's front page. The tier ladder is the product, so it is the
 // picture: what a viewer's money buys, biggest first, as it looks on stream.
-export default function HomePage() {
+export default function HomePage({ open }: { open: boolean }) {
   const tiers = [...DEFAULT_TIERS].sort((a, b) => b.min_amount - a.min_amount);
   return (
     <div style={{ minHeight: "100dvh", background: "#0B0D12", padding: "0 20px" }}>
       <div style={{ maxWidth: 1080, margin: "0 auto", minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
-        <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "24px 0" }}>
+        <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "24px 0", gap: 12, flexWrap: "wrap" }}>
           <span style={{ font: "700 13px/1 'JetBrains Mono'", letterSpacing: ".14em", color: "#8F74FF" }}>
             OPENSUPERCHAT
           </span>
-          <Link
-            href="/login"
-            style={{
-              font: "600 13px/1 'Space Grotesk'",
-              color: "#DDE2EB",
-              textDecoration: "none",
-              border: "1px solid #2F3542",
-              borderRadius: 10,
-              padding: "11px 15px",
-            }}
-          >
-            Creator sign in
-          </Link>
+          <nav style={{ display: "flex", gap: 8 }}>
+            {open && <Link href="/start" style={{ ...navLink, background: "#F2F4F8", color: "#0B0D12" }}>Create your page</Link>}
+            <Link href="/login" style={navLink}>{open ? "Sign in" : "Creator sign in"}</Link>
+          </nav>
         </header>
 
         <main className="home-grid" style={{ flex: 1, padding: "24px 0 56px" }}>
@@ -95,7 +96,7 @@ export default function HomePage() {
         </main>
 
         <footer style={{ borderTop: "1px solid #20242E", padding: "18px 0 26px", font: "400 13px/1.6 'Space Grotesk'", color: "#8A93A5" }}>
-          Payments are handled by Razorpay. New creator accounts aren&apos;t open yet.
+          Payments are handled by Razorpay.{open ? "" : " New creator accounts aren't open yet."}
         </footer>
       </div>
     </div>

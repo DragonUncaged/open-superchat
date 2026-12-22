@@ -19,7 +19,7 @@ const RESERVED = new Set([
   "official", "opensuperchat", "open-superchat", "open_superchat", "overlay", "payment",
   "payments", "payout", "payouts", "pricing", "privacy", "profile", "public", "razorpay",
   "refund", "refunds", "register", "robots", "root", "search", "security", "settings", "setup",
-  "signin", "signout", "signup", "sitemap", "staff", "static", "status", "superchat", "support",
+  "signin", "signout", "signup", "sitemap", "staff", "start", "static", "status", "superchat", "support",
   "system", "team", "terms", "tip", "tips", "undefined", "user", "users", "verify", "webhook",
   "webhooks", "www",
 ]);

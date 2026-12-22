@@ -2,9 +2,9 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { publicOrigin } from "@/lib/nav";
 
-// Session refresh + first gate for /dashboard (§9.2). This is UX only — the
-// dashboard layout re-checks the allowlist server-side, and RLS is the real
-// guard on data.
+// Session refresh + first gate for /dashboard and /start (§9.2). This is UX only: the
+// dashboard layout and every dashboard API look up the account's memberships
+// again (lib/access.ts), and that is the real guard.
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
   const login = new URL("/login", publicOrigin(request, process.env.TRUST_PROXY !== "false"));
@@ -44,5 +44,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*"],
+  matcher: ["/dashboard/:path*", "/start"],
 };

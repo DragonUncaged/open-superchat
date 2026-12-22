@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { sql, getProfile } from "@/lib/db";
-import { getSessionAdmin } from "@/lib/auth";
+import { sql, isMissingSchema } from "@/lib/db";
+import { dashboardAccess } from "@/lib/access";
 import { validateCsrfOrigin, csrfErrorResponse } from "@/lib/csrf";
 import { readJsonBody, bodyErrorResponse } from "@/lib/body";
 import { MODERATION_FROM, isModerationAction, type FeedRow } from "@/lib/alert";
-import { isMissingSchema, MIGRATION_HINT } from "@/lib/overlay";
+import { MIGRATION_HINT } from "@/lib/overlay";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,11 +31,9 @@ const RETURNING = sql`
 // be pushed back on stream.
 export async function POST(req: Request) {
   if (!validateCsrfOrigin(req)) return csrfErrorResponse();
-  const me = await getSessionAdmin();
-  if (!me) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
-  if (me.role !== "admin") {
-    return NextResponse.json({ error: "View-only access — ask an admin" }, { status: 403 });
-  }
+  const access = await dashboardAccess(req, "admin");
+  if (!access.ok) return access.response;
+  const { profile } = access;
 
   const parsed = await readJsonBody<{ id?: unknown; action?: unknown }>(req);
   if (!parsed.ok) return bodyErrorResponse(parsed.reason);
@@ -47,8 +45,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   }
 
-  const profile = await getProfile();
-  if (!profile) return NextResponse.json({ error: "No profile" }, { status: 404 });
   const from = MODERATION_FROM[action];
 
   try {

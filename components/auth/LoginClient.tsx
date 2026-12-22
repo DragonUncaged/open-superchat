@@ -19,19 +19,26 @@ const inputStyle: CSSProperties = {
 
 type Mode = "signin" | "signup" | "magic";
 
-export default function LoginClient({ demo }: { demo: boolean }) {
+// `open`: anyone may create an account (lib/mode.ts signupOpen).
+export default function LoginClient({ demo, open }: { demo: boolean; open: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
   // Must stay on this origin — see lib/nav.ts for why startsWith("/") alone
   // still lets "//evil.com" through.
   const next = safeNextPath(params.get("next"));
 
-  const [mode, setMode] = useState<Mode>("signin");
+  const [mode, setMode] = useState<Mode>(open && next === "/start" ? "signup" : "signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  // The link only signs in the browser that asked for it, but it confirms the
+  // address wherever it is opened.
+  const [notice, setNotice] = useState(
+    params.get("error") === "auth_callback"
+      ? "That link has expired or was opened in another browser. If you were confirming your email, it may have worked: sign in with your password."
+      : ""
+  );
 
   async function submit() {
     if (busy) return;
@@ -57,7 +64,7 @@ export default function LoginClient({ demo }: { demo: boolean }) {
         const d = await res.json();
         if (!res.ok) throw new Error(d.error || "Could not create the account");
         if (d.needsConfirmation) {
-          setNotice("Account created — check your inbox to confirm the email, then sign in.");
+          setNotice("Almost there: open the link we just emailed you. No email? You may already have an account, so try signing in.");
           setMode("signin");
         } else {
           const { error } = await supabase.auth.signInWithPassword({
@@ -116,10 +123,14 @@ export default function LoginClient({ demo }: { demo: boolean }) {
             OpenSuperChat
           </div>
           <h1 style={{ font: "700 22px/1.2 'Space Grotesk'", margin: "10px 0 6px" }}>
-            {mode === "signup" ? "First-time setup" : "Creator dashboard"}
+            {mode !== "signup" ? "Creator dashboard" : open ? "Create an account" : "First-time setup"}
           </h1>
           <div style={{ font: "400 12.5px/1.5 'Space Grotesk'", color: "#6B7385" }}>
-            Access is allowlist-only — there is no public signup.
+            {!open
+              ? "Access is allowlist-only — there is no public signup."
+              : mode === "signup"
+                ? "Next, you'll pick a username for your tip page."
+                : "Manage your tip page, alerts and earnings."}
           </div>
         </div>
 
@@ -184,7 +195,7 @@ export default function LoginClient({ demo }: { demo: boolean }) {
             </button>
           ) : (
             <button onClick={() => { setMode("signup"); setError(""); }} style={linkBtn}>
-              First time? Set a password
+              {open ? "New here? Create an account" : "First time? Set a password"}
             </button>
           )}
           {mode !== "magic" && (

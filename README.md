@@ -32,8 +32,9 @@ retention and connections.
 ## Features (current state)
 
 - **One creator or many** — self-host for yourself with the tip page at `/tip` (default), or set
-  `PLATFORM_MODE=true` for a page per creator at `/<username>/tip`. Work in progress: creators
-  can't sign up yet, and only the first one can be paid.
+  `PLATFORM_MODE=true` for a page per creator at `/<username>/tip`. With
+  `CREATOR_SIGNUP=true` anyone can make a page. Work in progress: only the first creator can be
+  paid so far.
 - **Try it without an account** — in platform mode, `/demo` is a playground with made-up data: send
   a Super Chat as a viewer, then watch it arrive on the stream as the creator. It runs entirely in
   the visitor's browser.
@@ -42,9 +43,9 @@ retention and connections.
   preview, anonymous mode, confetti success state. Desktop + mobile layouts.
 - **Payments** — Razorpay Orders + Checkout. Tier and message length are re-derived and enforced
   **server-side**; the webhook is the authoritative source of truth and is idempotent.
-- **Login & access control** — allowlist-only (no public signup), email/password + magic link,
-  **admin vs view-only roles**, access-denied screen, enforced at three layers (middleware →
-  server-side dashboard gate → Postgres RLS).
+- **Login & access control** — invited emails only by default, email/password + magic link,
+  **admin vs view-only roles** per creator, access-denied screen. Every dashboard request looks up
+  the account's membership of that creator; Supabase's Data API gets no access to any table.
 - **OBS overlay** (`/overlay?token=…`) — transparent 1920×1080 Browser Source. Alerts play one
   at a time in the tier colour, longer for bigger tiers, with a chime and a bigger entrance from
   ₹1,000. Backed by a queue in Postgres, so an alert paid while OBS is closed or reconnecting
@@ -103,7 +104,7 @@ Fill `.env.local`:
 | `SUPABASE_SERVICE_ROLE_KEY` | same page → **secret** key (needed for the overlay milestone) |
 | `NEXT_PUBLIC_RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | Razorpay → Account & Settings → API Keys |
 | `RAZORPAY_WEBHOOK_SECRET` | set when you create the webhook (step 5) |
-| `OVERLAY_TOKEN` | `openssl rand -hex 24` — at least 24 characters or the overlay stays off. Treat the overlay URL like a password |
+| `OVERLAY_TOKEN` | optional: fixes the first creator's overlay link (`openssl rand -hex 24`). Without it, a private link is made for you |
 
 ### 3. Database
 
@@ -115,7 +116,7 @@ for f in supabase/migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done
 
 The schema deliberately seeds **no admin** — a hard-coded email in a migration would
 be a standing backdoor into every deployment that ran it. So a fresh install starts
-with an empty allowlist, and because sign-up is allowlist-gated, nobody can get in
+with no members, and because only members can sign up, nobody can get in
 until you claim the instance. Do that with `BOOTSTRAP_ADMIN_EMAIL` in `.env.local`:
 
 ```bash
@@ -123,13 +124,14 @@ BOOTSTRAP_ADMIN_EMAIL=you@example.com
 ```
 
 Sign up once at `/login` with that address and you become the first admin. The
-variable is only honoured while `admins` is still empty, so it can't be used to
-escalate later — you can unset it afterwards. (Prefer SQL? `insert into admins
-(email, role) values ('you@example.com', 'admin');` does the same thing.)
+variable is only honoured while the first creator has no members, so it can't be
+used to escalate later — you can unset it afterwards. (Prefer SQL? `insert into members
+(profile_id, email, role) select id, 'you@example.com', 'admin' from profiles order by
+created_at limit 1;` does the same thing.)
 
-Upgrading an install created before this change? `0006_drop_seeded_admin.sql`
-removes the old seeded address, and `select * from admins` should list only people
-you recognise.
+Upgrading? Apply the new migrations **before** deploying the code. `0006` removes a
+seeded address early versions had, and `0008` moves access from `admins` to `members`;
+`select * from members` should list only people you recognise.
 
 ### 4. Run
 
@@ -139,7 +141,7 @@ npm run dev
 
 - Tip page: `http://localhost:3000/tip`
 - Dashboard: `http://localhost:3000/dashboard` → redirected to `/login` →
-  **First time? Set a password** (only allowlisted emails can create an account).
+  **First time? Set a password** (only invited emails can create an account).
   If Supabase's *Confirm email* is on (default), click the link it emails you, then sign in.
 - Overlay: **Live feed → Copy overlay URL**, then in OBS add a *Browser Source* with that URL at
   1920×1080. Pick the mode, position, sound and minimum alert
@@ -160,13 +162,18 @@ reach the database and a buyer whose browser closes mid-payment won't be recorde
 
 ## Access control model
 
-- **Allowlist, not signup** — the `admins` table decides who can ever get in. Sign-up is refused
-  server-side for any email not on it; magic links won't create accounts either.
+- **Members, per creator** — the `members` table says who may open which creator's dashboard.
+  Sign-up is refused server-side for any email not in it, and magic links won't create accounts
+  either. On a platform, `CREATOR_SIGNUP=true` lets anyone create an account and a page of their
+  own; an account still opens nothing but its own memberships.
 - **Roles** — `admin` (full control) or `viewer` (read-only). Managed in Settings → Dashboard
   access. You can't remove or demote the last admin.
-- **Three enforcement layers** — middleware (session required for `/dashboard`), a server-side
-  layout gate (session email must be on the allowlist, else an access-denied screen), and RLS
-  policies on every table keyed to the allowlist (viewers get read-only policies).
+- **Enforcement** — middleware (session required for `/dashboard`), then a membership lookup in
+  the dashboard layout and again in every API (`lib/access.ts`), which only ever touches that
+  creator's rows. RLS is on for every table with no policies, so the publishable key and a
+  member's own session can read nothing directly.
+- **Overlay links** — one per creator, showing only their alerts. Reset it in Live feed if it leaks
+  or after removing an admin.
 - Payment routes (`/api/orders`, `/api/verify`, `/api/webhook`) are public by design — fans
   don't log in. They're rate-limited and enforce tiers server-side.
 

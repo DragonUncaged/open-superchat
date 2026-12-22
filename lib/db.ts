@@ -22,8 +22,17 @@ function create() {
 
 export const sql = globalThis.__sql ?? (globalThis.__sql = create());
 
+// 42703 undefined_column / 42P01 undefined_table: the code is newer than the
+// database. Callers turn this into a 503 that names the migration instead of
+// an anonymous 500.
+export function isMissingSchema(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  return code === "42703" || code === "42P01";
+}
+
 export type ProfileRow = {
   id: string;
+  user_id: string | null; // the account that made this page; null for the home creator
   handle: string | null;
   display_name: string;
   tagline: string | null;

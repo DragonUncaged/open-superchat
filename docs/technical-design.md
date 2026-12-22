@@ -304,6 +304,8 @@ group by 1 order by 2 desc limit 10;
 - `RAZORPAY_KEY_ID` → server + safe on client (Checkout). `RAZORPAY_KEY_SECRET` → **server only**, env, never DB/repo/client. `RAZORPAY_WEBHOOK_SECRET` → server only. `SUPABASE_SERVICE_ROLE_KEY` → server only (post-verification inserts/broadcasts). `OVERLAY_TOKEN` → gates the overlay channel; unguessable; regenerable.
 
 ### 9.2 Dashboard access — allowlist, not open signup
+> **As built (0008):** access is per creator, in `members`, checked by the server on every request (`lib/access.ts`). RLS is on with **no** policies: the Data API gets nothing. The `admins` policies below were instance-wide, so with several creators any member could have read everyone's rows. Sign-up can be opened with `CREATOR_SIGNUP=true`.
+
 Only 1–3 known people may ever reach `/dashboard`. **Do not build a signup/user system** — use an **allowlist**. The real security boundary is the `admins` table + RLS, **not** the login page: even if a stranger authenticates, they get nothing unless their email is listed. Use two layers.
 
 **Layer 1 — Supabase Auth allowlist (the built-in default; portable for anyone who self-hosts).** Handles Google login *and* email/password equally.

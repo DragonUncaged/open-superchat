@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { sql, getProfile } from "@/lib/db";
-import { getSessionAdmin } from "@/lib/auth";
-import { isMissingSchema, MIGRATION_HINT } from "@/lib/overlay";
+import { sql, isMissingSchema } from "@/lib/db";
+import { dashboardAccess } from "@/lib/access";
+import { MIGRATION_HINT } from "@/lib/overlay";
 import type { FeedRow } from "@/lib/alert";
 
 export const runtime = "nodejs";
@@ -16,11 +16,10 @@ const COLUMNS = sql`
 // 'created' / 'failed' rows are checkout noise, not Super Chats. Held rows are
 // returned separately and in full, so an old held message can't fall off the
 // end of "latest 100" and sit unreviewed forever.
-export async function GET() {
-  const me = await getSessionAdmin();
-  if (!me) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
-  const profile = await getProfile();
-  if (!profile) return NextResponse.json({ error: "No profile" }, { status: 404 });
+export async function GET(req: Request) {
+  const access = await dashboardAccess(req);
+  if (!access.ok) return access.response;
+  const { me, profile } = access;
 
   try {
     const [items, held, [{ queued }]] = await Promise.all([

@@ -21,7 +21,7 @@ type Feed = {
   moderation: { mode: "auto" | "approve" | "hold_below"; holdBelow: number | null };
   me: Me;
 };
-type OverlayInfo = { configured: boolean; token: string | null; path: string | null; hint: string | null };
+type OverlayInfo = { token: string; path: string; resettable: boolean };
 
 const REFRESH_MS = 4000;
 const TEST_AMOUNTS = [29, 200, 1000, 10000];
@@ -176,7 +176,7 @@ function FeedItem({
 }
 
 export default function FeedClient() {
-  const { demo, base, tipHref, fetch } = useDashboard();
+  const { demo, base, tipHref, accepting, fetch } = useDashboard();
   const [feed, setFeed] = useState<Feed | null>(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -184,6 +184,8 @@ export default function FeedClient() {
   const [overlay, setOverlay] = useState<OverlayInfo | null>(null);
   const [origin, setOrigin] = useState("");
   const [copied, setCopied] = useState(false);
+  const [overlayError, setOverlayError] = useState("");
+  const [resetStep, setResetStep] = useState<"idle" | "sure" | "busy">("idle");
   const [opts, setOpts] = useState<OverlayOptions>(() => parseOverlayOptions(() => null));
   const [testState, setTestState] = useState<{ busy: boolean; msg: string }>({ busy: false, msg: "" });
 
@@ -223,10 +225,33 @@ export default function FeedClient() {
   useEffect(() => {
     if (!isAdmin) return;
     fetch("/api/overlay/url", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setOverlay(d))
-      .catch(() => {});
+      .then(async (r) => {
+        const d = await r.json();
+        if (r.ok) setOverlay(d);
+        else setOverlayError(d.error || "Could not load the overlay link");
+      })
+      .catch(() => setOverlayError("Could not load the overlay link"));
   }, [isAdmin, fetch]);
+
+  async function resetLink() {
+    if (resetStep === "idle") return setResetStep("sure");
+    setResetStep("busy");
+    setOverlayError("");
+    try {
+      const res = await fetch("/api/overlay/url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reset: true }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "Could not reset the link");
+      setOverlay(d);
+    } catch (e) {
+      setOverlayError(e instanceof Error ? e.message : "Could not reset the link");
+    } finally {
+      setResetStep("idle");
+    }
+  }
 
   async function moderate(row: FeedRow, action: ModerationAction) {
     setBusyId(row.id);
@@ -305,8 +330,8 @@ export default function FeedClient() {
 
           {!feed ? null : !isAdmin ? (
             <div style={sectionSub}>The overlay URL and test alerts are admin-only.</div>
-          ) : overlay && !overlay.configured ? (
-            <div style={{ ...sectionSub, color: "#FFC400" }}>{overlay.hint}</div>
+          ) : !overlay && overlayError ? (
+            <div style={{ ...sectionSub, color: "#FFC400" }}>{overlayError}</div>
           ) : (
             <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
               <div style={{ flex: "1 1 320px", display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
@@ -383,8 +408,24 @@ export default function FeedClient() {
                   </button>
                 </div>
                 <div style={sectionSub}>
-                  Treat it like a password: anyone with this URL can watch and trigger your alerts. Rotate{" "}
-                  <code>OVERLAY_TOKEN</code> if it leaks.
+                  Treat it like a password: anyone with this URL can watch and trigger your alerts.{" "}
+                  {!overlay ? null : !overlay.resettable ? (
+                    <>If it leaks, change <code>OVERLAY_TOKEN</code>.</>
+                  ) : (
+                    <>
+                      If it leaks,{" "}
+                      <button
+                        onClick={resetLink}
+                        onBlur={() => resetStep === "sure" && setResetStep("idle")}
+                        disabled={resetStep === "busy"}
+                        style={{ background: "none", border: "none", padding: 0, cursor: "pointer", font: "inherit", textDecoration: "underline", color: resetStep === "sure" ? "#FF7B7B" : "#B4A3FF" }}
+                      >
+                        {resetStep === "sure" ? "yes, reset it (OBS needs the new link)" : resetStep === "busy" ? "resetting…" : "reset the link"}
+                      </button>
+                      .
+                    </>
+                  )}
+                  {overlayError && <div style={{ color: "#FF7B7B" }}>{overlayError}</div>}
                 </div>
                 </>)}
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -464,8 +505,11 @@ export default function FeedClient() {
           {!feed && !loadError && <div style={sectionSub}>Loading…</div>}
           {feed && !items.length && (
             <div style={{ ...sectionSub, padding: "18px 0", textAlign: "center" }}>
-              No Super Chats yet. Share your <a href={tipHref} target="_blank" rel="noopener" style={{ color: "#9AA3B2" }}>tip page</a>
-              {isAdmin ? ", and fire a test alert above to check the overlay." : "."}
+              No Super Chats yet.
+              {accepting && (
+                <> Share your <a href={tipHref} target="_blank" rel="noopener" style={{ color: "#9AA3B2" }}>tip page</a>.</>
+              )}
+              {isAdmin && " Fire a test alert above to check the overlay."}
             </div>
           )}
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

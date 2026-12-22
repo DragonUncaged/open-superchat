@@ -1,5 +1,7 @@
 import crypto from "crypto";
-import { sql, getProfile, getTiers } from "./db";
+import { sql, getProfile, getTiers, type ProfileRow } from "./db";
+import { envOverlayToken } from "./creators";
+import { platformMode } from "./mode";
 import { DEFAULT_TIERS, clampMessage, tierForAmount, type Tier } from "./tiers";
 import { BOARD_MAX_SECONDS, boardRemainingMs, type BoardItem, type OverlayAlert, type PollResult } from "./alert";
 
@@ -20,53 +22,51 @@ import { BOARD_MAX_SECONDS, boardRemainingMs, type BoardItem, type OverlayAlert,
 // instead of stealing them from each other. Realtime can still be added later
 // as a "poll now" nudge; the queue stays the source of truth.
 
-// ── Token ───────────────────────────────────────────────────────────────────
-
-// `openssl rand -hex 24` is 48 chars. Anything short is refused outright: this
-// token is the only thing between the internet and the creator's message feed.
-const MIN_TOKEN_LENGTH = 24;
-
-export function overlayToken(): string | null {
-  const t = (process.env.OVERLAY_TOKEN ?? "").trim();
-  return t.length >= MIN_TOKEN_LENGTH ? t : null;
-}
-
-// Hash both sides so the comparison is constant-time regardless of length.
-export function checkOverlayToken(presented: string | null | undefined): boolean {
-  const expected = overlayToken();
-  if (!expected || typeof presented !== "string" || !presented) return false;
-  const a = crypto.createHash("sha256").update(presented).digest();
-  const b = crypto.createHash("sha256").update(expected).digest();
-  return crypto.timingSafeEqual(a, b);
-}
-
-// ── Schema guard ────────────────────────────────────────────────────────────
-
-// 42703 undefined_column / 42P01 undefined_table: the code is newer than the
-// database. Callers turn this into a 503 that names the migration instead of
-// an anonymous 500.
-export function isMissingSchema(e: unknown): boolean {
-  const code = (e as { code?: unknown } | null)?.code;
-  return code === "42703" || code === "42P01";
-}
 export const MIGRATION_HINT =
-  "The database is missing the overlay migration — apply supabase/migrations/0007_overlay.sql";
+  "The database is missing a migration — apply supabase/migrations/0007_overlay.sql and 0008_creators.sql";
 
 // ── Poll ────────────────────────────────────────────────────────────────────
 
-// Profile id + tier ladder change rarely; every open overlay polls every two
-// seconds. Cache them briefly per server instance.
+// Which creator a token belongs to, with their tier ladder. Both change rarely
+// and every open overlay polls every two seconds, so they are cached briefly per
+// server instance; a reset link can keep working for that long.
+export type OverlayContext = { profileId: string; tiers: Tier[] };
 const CONTEXT_TTL_MS = 20_000;
-let contextCache: { at: number; profileId: string; tiers: Tier[] } | null = null;
+const CONTEXT_LIMIT = 2_000;
+const contexts = new Map<string, OverlayContext & { at: number }>();
 
-async function overlayContext(): Promise<{ profileId: string; tiers: Tier[] } | null> {
+const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest();
+
+export async function overlayContext(token: string | null): Promise<OverlayContext | null> {
+  if (!token || token.length > 256) return null;
+  const digest = sha256(token);
+  const key = digest.toString("base64");
   const now = Date.now();
-  if (contextCache && now - contextCache.at < CONTEXT_TTL_MS) return contextCache;
-  const profile = await getProfile();
-  if (!profile) return null;
-  const tiers = await getTiers(profile.id);
-  contextCache = { at: now, profileId: profile.id, tiers: tiers.length ? tiers : DEFAULT_TIERS };
-  return contextCache;
+  const hit = contexts.get(key);
+  if (hit && now - hit.at < CONTEXT_TTL_MS) return hit;
+
+  const env = envOverlayToken();
+  let profileId: string | undefined;
+  if (env && crypto.timingSafeEqual(digest, sha256(env))) {
+    profileId = (await getProfile())?.id;
+  } else if (/^[0-9a-f]{48}$/.test(token)) {
+    const [row] = await sql<{ profile_id: string }[]>`
+      select profile_id from creator_secrets where overlay_token = ${token}
+    `;
+    profileId = row?.profile_id;
+    if (profileId && !platformMode() && profileId !== (await getProfile())?.id) return null;
+  }
+  if (!profileId) return null; // wrong guesses are never cached
+
+  const tiers = await getTiers(profileId);
+  const ctx = { at: now, profileId, tiers: tiers.length ? tiers : DEFAULT_TIERS };
+  if (contexts.size >= CONTEXT_LIMIT) contexts.clear();
+  contexts.set(key, ctx);
+  return ctx;
+}
+
+export function forgetOverlayContexts(profileId: string) {
+  for (const [k, c] of contexts) if (c.profileId === profileId) contexts.delete(k);
 }
 
 type Row = {
@@ -126,10 +126,7 @@ const nextApproved = (profileId: string, limit: number) => sql`
 // released in (1) is not also returned by (2).
 //
 // `release` is 0 for preview overlays: they watch, they never consume.
-export async function pollOverlay(release: number): Promise<PollResult | null> {
-  const ctx = await overlayContext();
-  if (!ctx) return null;
-  const { profileId, tiers } = ctx;
+export async function pollOverlay({ profileId, tiers }: OverlayContext, release: number): Promise<PollResult> {
   const limit = Math.max(0, Math.min(2, Math.floor(release) || 0));
 
   const rows = await sql<Row[]>`
@@ -188,10 +185,7 @@ const BOARD_LIMIT = 40;
 // if it consumed the queue, a ticker open on every scene would use up alerts
 // while the alert source is off. `release` is for creators with no alert
 // overlay (?solo=1), whose chats would otherwise stay 'approved' forever.
-export async function pollBoard(release: boolean): Promise<{ items: BoardItem[] } | null> {
-  const ctx = await overlayContext();
-  if (!ctx) return null;
-  const { profileId, tiers } = ctx;
+export async function pollBoard({ profileId, tiers }: OverlayContext, release: boolean): Promise<{ items: BoardItem[] }> {
   if (release) {
     await sql`
       update superchats set status = 'shown', shown_at = now(), dismissed_at = null
@@ -233,13 +227,11 @@ const TEST_MESSAGES = [
 
 // Goes through the same tier rules as a real payment (lib/tiers.ts), so the
 // test shows exactly what a paying viewer at that amount would get.
-export async function fireTestAlert(input: {
+export async function fireTestAlert(profile: ProfileRow, input: {
   amount: number; // ₹
   message?: string;
   name?: string | null;
-}): Promise<OverlayAlert | null> {
-  const profile = await getProfile();
-  if (!profile) return null;
+}): Promise<OverlayAlert> {
   const tierRows = await getTiers(profile.id);
   const tiers = tierRows.length ? tierRows : DEFAULT_TIERS;
   const tier = tierForAmount(input.amount, tiers);
@@ -264,5 +256,5 @@ export async function fireTestAlert(input: {
               null::timestamptz as dismissed_at, true as fresh, true as is_test,
               0::float8 as age_ms
   `;
-  return row ? toAlert(row, tiers) : null;
+  return toAlert(row, tiers);
 }

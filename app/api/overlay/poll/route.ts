@@ -1,12 +1,6 @@
 import { NextResponse } from "next/server";
-import {
-  overlayToken,
-  checkOverlayToken,
-  pollBoard,
-  pollOverlay,
-  isMissingSchema,
-  MIGRATION_HINT,
-} from "@/lib/overlay";
+import { isMissingSchema } from "@/lib/db";
+import { overlayContext, pollBoard, pollOverlay, MIGRATION_HINT } from "@/lib/overlay";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
 import { readJsonBody, bodyErrorResponse } from "@/lib/body";
 
@@ -29,28 +23,18 @@ export async function POST(req: Request) {
   if (!rateLimit(`overlay:${clientIp(req)}`, 480, 60_000)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: NO_STORE });
   }
-  if (!overlayToken()) {
-    return NextResponse.json(
-      { error: "Overlay is not configured — set OVERLAY_TOKEN (24+ characters) and restart" },
-      { status: 503, headers: NO_STORE }
-    );
-  }
-  if (!checkOverlayToken(req.headers.get("x-overlay-token"))) {
-    return NextResponse.json({ error: "Invalid overlay token" }, { status: 401, headers: NO_STORE });
-  }
-
   const parsed = await readJsonBody<{ want?: unknown; board?: unknown }>(req, 1024);
   if (!parsed.ok) return bodyErrorResponse(parsed.reason);
   const want = Number.isInteger(parsed.body?.want) ? (parsed.body.want as number) : 0;
 
   try {
-    const result = parsed.body?.board === true ? await pollBoard(want > 0) : await pollOverlay(want);
-    if (!result) {
-      return NextResponse.json(
-        { error: "No creator profile configured" },
-        { status: 503, headers: NO_STORE }
-      );
+    // The token is both the key and the address: it names the one creator whose
+    // queue this overlay can see.
+    const ctx = await overlayContext(req.headers.get("x-overlay-token"));
+    if (!ctx) {
+      return NextResponse.json({ error: "Invalid overlay token" }, { status: 401, headers: NO_STORE });
     }
+    const result = parsed.body?.board === true ? await pollBoard(ctx, want > 0) : await pollOverlay(ctx, want);
     return NextResponse.json(result, { headers: NO_STORE });
   } catch (e) {
     if (isMissingSchema(e)) {

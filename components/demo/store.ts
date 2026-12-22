@@ -1,4 +1,4 @@
-import type { DashboardApi } from "@/components/dashboard/api";
+import { DEFAULT_DASHBOARD, type DashboardApi } from "@/components/dashboard/api";
 import { DEMO_VERSION, demoRequest, seedDemo, sendDemoChat, type DemoState } from "@/lib/demo";
 
 // The demo's "database": this browser's localStorage, so the viewer page and
@@ -40,6 +40,7 @@ export async function payDemo(input: Parameters<typeof sendDemoChat>[1]) {
 }
 
 export const demoApi: DashboardApi = {
+  ...DEFAULT_DASHBOARD,
   demo: true,
   base: "/demo",
   tipHref: "/demo/tip",

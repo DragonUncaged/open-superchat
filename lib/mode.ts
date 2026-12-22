@@ -6,3 +6,9 @@
 export function platformMode(): boolean {
   return process.env.PLATFORM_MODE === "true";
 }
+
+// May strangers make themselves a page? Off unless asked for, on top of
+// platform mode: until then only invited emails can create an account.
+export function signupOpen(): boolean {
+  return platformMode() && process.env.CREATOR_SIGNUP === "true";
+}
