@@ -13,7 +13,7 @@ const SHAPE = /^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$/;
 // creator called "dashboard" would simply have a dead link.
 const RESERVED = new Set([
   "about", "account", "accounts", "admin", "administrator", "admins", "api", "app", "assets",
-  "auth", "billing", "blog", "callback", "contact", "creator", "creators", "dashboard", "docs",
+  "auth", "billing", "blog", "callback", "contact", "creator", "creators", "dashboard", "demo", "docs",
   "download", "explore", "favicon", "feed", "goals", "health", "help", "history", "home",
   "images", "index", "legal", "login", "logout", "mail", "me", "moderator", "new", "null",
   "official", "opensuperchat", "open-superchat", "open_superchat", "overlay", "payment",

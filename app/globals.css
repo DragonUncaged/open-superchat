@@ -102,6 +102,9 @@ input[type="number"] {
     align-items: start;
   }
 }
+@media (max-width: 860px) {
+  .demo-note { display: none; }
+}
 .home-field:focus-within {
   outline: 2px solid #8f74ff;
   outline-offset: 1px;

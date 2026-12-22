@@ -34,6 +34,9 @@ retention and connections.
 - **One creator or many** — self-host for yourself with the tip page at `/tip` (default), or set
   `PLATFORM_MODE=true` for a page per creator at `/<username>/tip`. Work in progress: creators
   can't sign up yet, and only the first one can be paid.
+- **Try it without an account** — in platform mode, `/demo` is a playground with made-up data: send
+  a Super Chat as a viewer, then watch it arrive on the stream as the creator. It runs entirely in
+  the visitor's browser.
 - **Public tip page** (`/tip`) — mobile-first, tier colors ignite as the amount rises, live
   character counter bound to the tier, "add ₹X to keep your full message" nudge, live on-stream
   preview, anonymous mode, confetti success state. Desktop + mobile layouts.

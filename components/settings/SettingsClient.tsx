@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
+import { useDashboard } from "@/components/dashboard/api";
 import DashboardHeader from "@/components/dashboard/DashboardHeader";
 import { formatINR } from "@/lib/tiers";
 import { HANDLE_MAX, handleProblem, normalizeHandle } from "@/lib/handle";
@@ -111,6 +112,7 @@ function RoleChip({ role }: { role: string }) {
 }
 
 export default function SettingsClient() {
+  const { fetch } = useDashboard();
 
   const [me, setMe] = useState<Me | null>(null);
   const [admins, setAdmins] = useState<Admin[]>([]);
@@ -182,7 +184,7 @@ export default function SettingsClient() {
         }
       })
       .catch(() => setHealth({ db: false }));
-  }, []);
+  }, [fetch]);
 
   async function addAdmin() {
     const email = newEmail.trim().toLowerCase();

@@ -4,14 +4,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CSSProperties, ReactNode } from "react";
 import { createSupabaseBrowser } from "@/lib/supabase/client";
+import { useDashboard } from "./api";
 
 export type Me = { email: string; role: "admin" | "viewer" };
 
 const TABS = [
-  { href: "/dashboard", label: "Earnings", key: "earnings" },
-  { href: "/dashboard/feed", label: "Live feed", key: "feed" },
-  { href: "/dashboard/history", label: "History", key: "history" },
-  { href: "/dashboard/settings", label: "Settings", key: "settings" },
+  { path: "", label: "Earnings", key: "earnings" },
+  { path: "/feed", label: "Live feed", key: "feed" },
+  { path: "/history", label: "History", key: "history" },
+  { path: "/settings", label: "Settings", key: "settings" },
 ] as const;
 
 const ghostBtn: CSSProperties = {
@@ -39,6 +40,7 @@ export default function DashboardHeader({
   actions?: ReactNode;
 }) {
   const router = useRouter();
+  const { base, demo, tipHref } = useDashboard();
 
   async function signOut() {
     await createSupabaseBrowser().auth.signOut();
@@ -62,12 +64,16 @@ export default function DashboardHeader({
             </span>
           )}
           {actions}
-          <a href="/tip" target="_blank" rel="noopener" style={ghostBtn}>
+          <a href={tipHref} target="_blank" rel="noopener" style={ghostBtn}>
             Open tip page ↗
           </a>
-          <button onClick={signOut} style={{ ...ghostBtn, background: "transparent" }}>
-            Sign out
-          </button>
+          {demo ? (
+            <Link href="/" style={{ ...ghostBtn, background: "transparent" }}>Leave demo</Link>
+          ) : (
+            <button onClick={signOut} style={{ ...ghostBtn, background: "transparent" }}>
+              Sign out
+            </button>
+          )}
         </div>
       </div>
       <nav style={{ display: "flex", gap: 4, borderBottom: "1px solid #20242E" }}>
@@ -76,7 +82,7 @@ export default function DashboardHeader({
           return (
             <Link
               key={t.key}
-              href={t.href}
+              href={base + t.path}
               aria-current={on ? "page" : undefined}
               style={{
                 padding: "10px 14px",

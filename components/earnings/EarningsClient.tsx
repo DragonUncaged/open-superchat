@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useDashboard } from "@/components/dashboard/api";
 import DashboardHeader, { type Me } from "@/components/dashboard/DashboardHeader";
 import EarningsChart from "@/components/earnings/EarningsChart";
 import { card, errorBox, RANGE_LABELS, rupees, sectionSub, sectionTitle, segment } from "@/components/dashboard/ui";
@@ -50,6 +51,7 @@ function feeNote(s: Stats): string {
 }
 
 export default function EarningsClient() {
+  const { base, tipHref, fetch } = useDashboard();
   const [range, setRange] = useState<Range>("month");
   const [stats, setStats] = useState<(Stats & { me: Me }) | null>(null);
   const [error, setError] = useState("");
@@ -81,7 +83,7 @@ export default function EarningsClient() {
       window.clearInterval(t);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [range]);
+  }, [range, fetch]);
 
   const t = stats?.totals;
   const p = stats?.previous;
@@ -119,7 +121,7 @@ export default function EarningsClient() {
               {r && r.mode !== "unlimited" && (
                 <div style={{ ...sectionSub, color: "#E0B84C", marginTop: 6 }}>
                   Counts only the history you keep ({r.mode === "count" ? `last ${formatINR(r.count)} Super Chats` : `last ${r.days} days`}).{" "}
-                  <Link href="/dashboard/settings" style={{ color: "inherit" }}>Data retention</Link>
+                  <Link href={`${base}/settings`} style={{ color: "inherit" }}>Data retention</Link>
                 </div>
               )}
             </section>
@@ -146,7 +148,7 @@ export default function EarningsClient() {
               <section style={{ ...card, alignItems: "center", padding: "44px 20px", textAlign: "center" }}>
                 <div style={sectionTitle}>{shown === "all" ? "No Super Chats yet" : `Nothing earned ${RANGE_LABELS[shown].toLowerCase()} yet`}</div>
                 <div style={sectionSub}>
-                  Share your <a href="/tip" target="_blank" rel="noopener" style={{ color: "#DDE2EB" }}>tip page</a> on stream. Payments show up here within seconds.
+                  Share your <a href={tipHref} target="_blank" rel="noopener" style={{ color: "#DDE2EB" }}>tip page</a> on stream. Payments show up here within seconds.
                 </div>
               </section>
             ) : (
@@ -190,7 +192,7 @@ export default function EarningsClient() {
                     ))}
                   </section>
                 </div>
-                <Link href="/dashboard/history" style={{ ...sectionSub, color: "#B4A3FF" }}>See every Super Chat in History →</Link>
+                <Link href={`${base}/history`} style={{ ...sectionSub, color: "#B4A3FF" }}>See every Super Chat in History →</Link>
               </>
             )}
           </div>

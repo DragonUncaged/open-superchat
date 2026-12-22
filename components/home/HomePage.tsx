@@ -51,6 +51,10 @@ export default function HomePage() {
               longer it can be and the longer it stays on screen. We take no cut.
             </p>
             <FindCreator />
+            <p style={{ font: "400 14px/1.6 'Space Grotesk'", color: "#8A93A5", margin: 0 }}>
+              Want to see how it works first?{" "}
+              <Link href="/demo/tip" style={{ color: "#B4A3FF", fontWeight: 600 }}>Try the demo</Link>, as a viewer or a creator.
+            </p>
           </div>
 
           <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: "0 6px" }}>

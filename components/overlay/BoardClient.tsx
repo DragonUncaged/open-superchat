@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import OverlayStage from "./OverlayStage";
+import { useDashboard } from "@/components/dashboard/api";
 import { CONNECTING, startPolling, type Conn } from "./poll";
 import { inkOn, rgba, type BoardItem } from "@/lib/alert";
 import type { OverlayPosition } from "@/lib/overlay-options";
@@ -33,11 +34,13 @@ export default function BoardClient({
   solo?: boolean; // no alert overlay: release queued chats ourselves
   showStatus?: boolean;
 }) {
+  const { fetch } = useDashboard();
   const [items, setItems] = useState<Pinned[]>([]);
   const [conn, setConn] = useState<Conn>(CONNECTING);
 
   useEffect(() => {
     const stop = startPolling<{ items: BoardItem[] }>({
+      fetch,
       token,
       body: () => ({ board: true, want: solo ? 1 : 0 }),
       onConn: setConn,
@@ -51,7 +54,7 @@ export default function BoardClient({
       stop();
       window.clearInterval(t);
     };
-  }, [token, solo]);
+  }, [token, solo, fetch]);
 
   return (
     <OverlayStage conn={conn} showStatus={showStatus}>

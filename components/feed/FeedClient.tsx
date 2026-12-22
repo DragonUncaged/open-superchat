@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import Link from "next/link";
+import { useDashboard } from "@/components/dashboard/api";
 import DashboardHeader, { type Me } from "@/components/dashboard/DashboardHeader";
 import BoardClient from "@/components/overlay/BoardClient";
 import OverlayClient from "@/components/overlay/OverlayClient";
@@ -175,6 +176,7 @@ function FeedItem({
 }
 
 export default function FeedClient() {
+  const { demo, base, tipHref, fetch } = useDashboard();
   const [feed, setFeed] = useState<Feed | null>(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -201,7 +203,7 @@ export default function FeedClient() {
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : "Could not load the feed");
     }
-  }, []);
+  }, [fetch]);
 
   // Poll while the tab is visible; catch up immediately when it comes back.
   useEffect(() => {
@@ -224,7 +226,7 @@ export default function FeedClient() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => d && setOverlay(d))
       .catch(() => {});
-  }, [isAdmin]);
+  }, [isAdmin, fetch]);
 
   async function moderate(row: FeedRow, action: ModerationAction) {
     setBusyId(row.id);
@@ -347,6 +349,12 @@ export default function FeedClient() {
                     </label>
                   )}
                 </div>
+                {demo ? (
+                  <div style={sectionSub}>
+                    A real account has a private link here to paste into OBS. In the demo, the preview is your stream:{" "}
+                    <Link href={tipHref} style={{ color: "#B4A3FF" }}>send yourself a Super Chat</Link> and watch it arrive.
+                  </div>
+                ) : (<>
                 <div style={{ display: "flex", gap: 8 }}>
                   <div
                     style={{
@@ -378,6 +386,7 @@ export default function FeedClient() {
                   Treat it like a password: anyone with this URL can watch and trigger your alerts. Rotate{" "}
                   <code>OVERLAY_TOKEN</code> if it leaks.
                 </div>
+                </>)}
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <span style={{ font: "600 11.5px/1 'Space Grotesk'", color: "#9AA3B2" }}>Fire a test alert:</span>
                   {TEST_AMOUNTS.map((a) => (
@@ -404,9 +413,9 @@ export default function FeedClient() {
                 }}
               >
                 {overlay?.token && (opts.mode === "alert" ? (
-                  <OverlayClient token={overlay.token} preview sound={false} position={opts.position} min={opts.min} showStatus />
+                  <OverlayClient token={overlay.token} preview={!demo} sound={demo && opts.sound} position={opts.position} min={opts.min} showStatus />
                 ) : (
-                  <BoardClient token={overlay.token} mode={opts.mode} position={opts.position} showStatus />
+                  <BoardClient token={overlay.token} mode={opts.mode} position={opts.position} solo={demo} showStatus />
                 ))}
                 <span style={{ position: "absolute", top: 8, left: 10, font: "600 9px/1 'JetBrains Mono'", letterSpacing: ".12em", color: "#454C5A" }}>
                   LIVE PREVIEW
@@ -430,7 +439,7 @@ export default function FeedClient() {
               <div>
                 <div style={sectionTitle}>Held for approval {held.length ? `(${held.length})` : ""}</div>
                 <div style={sectionSub}>
-                  {modeLabel(feed.moderation)} · <Link href="/dashboard/settings" style={{ color: "#9AA3B2" }}>change</Link>
+                  {modeLabel(feed.moderation)} · <Link href={`${base}/settings`} style={{ color: "#9AA3B2" }}>change</Link>
                 </div>
               </div>
             </div>
@@ -455,7 +464,7 @@ export default function FeedClient() {
           {!feed && !loadError && <div style={sectionSub}>Loading…</div>}
           {feed && !items.length && (
             <div style={{ ...sectionSub, padding: "18px 0", textAlign: "center" }}>
-              No Super Chats yet. Share your <a href="/tip" target="_blank" rel="noopener" style={{ color: "#9AA3B2" }}>tip page</a>
+              No Super Chats yet. Share your <a href={tipHref} target="_blank" rel="noopener" style={{ color: "#9AA3B2" }}>tip page</a>
               {isAdmin ? ", and fire a test alert above to check the overlay." : "."}
             </div>
           )}

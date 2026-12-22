@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import AlertCard, { EXIT_MS } from "./AlertCard";
 import OverlayStage from "./OverlayStage";
+import { useDashboard } from "@/components/dashboard/api";
 import { CONNECTING, startPolling, type Conn } from "./poll";
 import type { OverlayPosition } from "@/lib/overlay-options";
 import {
@@ -74,6 +75,7 @@ export default function OverlayClient({
   min?: number; // ₹; smaller chats don't get a full alert
   showStatus?: boolean;
 }) {
+  const { fetch } = useDashboard();
   const [current, setCurrent] = useState<OverlayAlert | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [conn, setConn] = useState<Conn>(CONNECTING);
@@ -112,6 +114,7 @@ export default function OverlayClient({
     }
 
     const stopPolling = startPolling<PollResult>({
+      fetch,
       token,
       body: () => ({ want: preview ? 0 : wantFromServer(queue) }),
       onConn: setConn,
@@ -131,7 +134,7 @@ export default function OverlayClient({
       window.clearTimeout(endTimer);
       window.clearTimeout(exitTimer);
     };
-  }, [token, preview, sound, min]);
+  }, [token, preview, sound, min, fetch]);
 
   const anchor =
     position === "bottom"

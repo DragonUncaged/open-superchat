@@ -210,6 +210,20 @@ Stale `created` superchats swept after 24h inside /api/orders.
   read every creator's rows through the Data API; the overlay token and its context cache are
   instance-wide; a released username can be claimed by someone else (old links then lead to them).
 
+## Public demo (done 2026-12-22)
+
+- `/demo` (platform mode only, 404 self-hosted): the real dashboard screens and tip page with
+  made-up data, no login. **Never hand out a shared "viewer" login instead**: view-only members
+  read real names, messages, payment IDs and member emails (dashboard and RLS alike), and anyone
+  holding a shared password can change it through Supabase Auth.
+- Dashboard and overlay components get `fetch` and their link base from `useDashboard()`
+  (`components/dashboard/api.ts`), never the global `fetch` or a literal `/dashboard/…`. The demo
+  provides one that answers from `localStorage` via `lib/demo.ts`; it makes no server calls.
+- `lib/demo.ts` mirrors the API responses by hand. Change an API's shape or the overlay queue
+  rules ⇒ change it there too. A new dashboard API needs a case there or the demo shows a 404.
+- The demo's preview is its overlay (`preview={!demo}`, `solo={demo}`): nobody has OBS on it, so
+  otherwise chats would queue forever. Background tabs don't release.
+
 ## Next milestones (per §12 build order)
 
 0. Platform step 2: creator signup, per-creator members + RLS, dashboard and overlay token.

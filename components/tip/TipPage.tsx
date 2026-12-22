@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import Link from "next/link";
 import {
   type Tier,
   tierForAmount,
@@ -79,9 +80,12 @@ function loadCheckout(): Promise<boolean> {
 export default function TipPage({
   profile,
   tiers,
+  demoPay,
 }: {
   profile: TipProfile;
   tiers: Tier[];
+  // /demo only: stands in for the order, Razorpay Checkout and verification.
+  demoPay?: (chat: { amount: number; message: string; name: string; anonymous: boolean }) => Promise<{ held: boolean; paymentId: string }>;
 }) {
   const [amount, setAmountRaw] = useState(100);
   const [message, setMessage] = useState("");
@@ -172,6 +176,13 @@ export default function TipPage({
     setHeld(false);
     setPaymentRef("");
     setStatus("processing");
+    if (demoPay) {
+      const sent = await demoPay({ amount, message, name, anonymous });
+      setHeld(sent.held);
+      setPaymentRef(sent.paymentId);
+      setStatus("success");
+      return;
+    }
     try {
       const res = await fetch("/api/orders", {
         method: "POST",
@@ -763,15 +774,15 @@ export default function TipPage({
         color: "#8A93A5",
       }}
     >
-      <span>🔒</span>
-      <span>{text}</span>
+      <span>{demoPay ? "🎮" : "🔒"}</span>
+      <span>{demoPay ? "Demo: no payment is taken" : text}</span>
     </div>
   );
 
   // ── page ─────────────────────────────────────────────────────────────────
 
   return (
-    <div style={{ position: "relative", height: "100dvh", overflow: "hidden", background: "#0B0D12" }}>
+    <div style={{ position: "relative", height: "calc(100dvh - var(--demo-bar, 0px))", overflow: "hidden", background: "#0B0D12" }}>
       {/* ================= DESKTOP ================= */}
       <div className="tp-desktop" style={{ height: "100%", alignItems: "center", justifyContent: "center", padding: "clamp(12px, 2.5vh, 26px) 16px" }}>
         <div
@@ -779,7 +790,7 @@ export default function TipPage({
           style={{
             width: "100%",
             maxWidth: 980,
-            maxHeight: "calc(100dvh - 32px)",
+            maxHeight: "calc(100dvh - 32px - var(--demo-bar, 0px))",
             display: "flex",
             borderRadius: 24,
             overflow: "hidden",
@@ -814,7 +825,7 @@ export default function TipPage({
             style={{
               flex: "1 1 400px",
               minWidth: 320,
-              maxHeight: "calc(100dvh - 32px)",
+              maxHeight: "calc(100dvh - 32px - var(--demo-bar, 0px))",
               overflowY: "auto",
               padding: 22,
               display: "flex",
@@ -1039,6 +1050,11 @@ export default function TipPage({
           >
             Send another
           </button>
+          {demoPay && (
+            <Link href="/demo/feed" style={{ position: "relative", zIndex: 1, font: "600 14px/1 'Space Grotesk'", color: "#B4A3FF", padding: 8 }}>
+              {held ? "Approve it as the creator →" : "Watch it on the stream →"}
+            </Link>
+          )}
         </div>
       )}
 

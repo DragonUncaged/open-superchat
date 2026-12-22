@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type CSSProperties } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createSupabaseBrowser } from "@/lib/supabase/client";
 import { safeNextPath } from "@/lib/nav";
@@ -18,7 +19,7 @@ const inputStyle: CSSProperties = {
 
 type Mode = "signin" | "signup" | "magic";
 
-export default function LoginClient() {
+export default function LoginClient({ demo }: { demo: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
   // Must stay on this origin — see lib/nav.ts for why startsWith("/") alone
@@ -192,6 +193,11 @@ export default function LoginClient() {
             </button>
           )}
         </div>
+        {demo && (
+          <div style={{ borderTop: "1px solid #262B36", paddingTop: 16, textAlign: "center", font: "400 13px/1.5 'Space Grotesk'", color: "#8A93A5" }}>
+            Just looking? <Link href="/demo" style={{ color: "#B4A3FF", fontWeight: 600 }}>Try the demo</Link>, no account needed.
+          </div>
+        )}
       </div>
     </div>
   );
